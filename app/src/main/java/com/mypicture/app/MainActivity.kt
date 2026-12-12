@@ -3,6 +3,24 @@ package com.mypicture.app
 import android.Manifest
 import android.app.Activity
 import android.content.ContentUris
+import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.Canvas as ACanvas
+import android.graphics.ColorMatrix as AColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.os.Environment
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix as ComposeColorMatrix
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -65,7 +83,8 @@ import java.util.Date
 import java.util.Locale
 
 data class Media(val id: Long, val uri: Uri, val name: String, val album: String,
-                 val date: Long, val video: Boolean)
+                 val date: Long, val video: Boolean, val size: Long = 0, val w: Int = 0, val h: Int = 0,
+                 val mime: String = "", val dur: Long = 0)
 
 class Pal(val dark: Boolean, val bg: Color, val surface: Color, val accent: Color, val text: Color)
 
@@ -99,7 +118,12 @@ fun loadMedia(c: Context): List<Media> {
         MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME,
         MediaStore.Files.FileColumns.DATE_TAKEN,
         MediaStore.Files.FileColumns.DATE_MODIFIED,
-        MediaStore.Files.FileColumns.MEDIA_TYPE
+        MediaStore.Files.FileColumns.MEDIA_TYPE,
+        MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.WIDTH,
+        MediaStore.MediaColumns.HEIGHT,
+        MediaStore.MediaColumns.MIME_TYPE,
+        MediaStore.MediaColumns.DURATION
     )
     val sel = MediaStore.Files.FileColumns.MEDIA_TYPE + "=? OR " + MediaStore.Files.FileColumns.MEDIA_TYPE + "=?"
     val args = arrayOf(typeImage.toString(), typeVideo.toString())
@@ -110,10 +134,48 @@ fun loadMedia(c: Context): List<Media> {
             val taken = q.getLong(3)
             val date = if (taken > 0) taken else q.getLong(4) * 1000
             val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            out += Media(id, ContentUris.withAppendedId(base, id), q.getString(1) ?: "", q.getString(2) ?: "Lainnya", date, video)
+            out += Media(id, ContentUris.withAppendedId(base, id), q.getString(1) ?: "", q.getString(2) ?: "Lainnya",
+                date, video, q.getLong(6), q.getInt(7), q.getInt(8), q.getString(9) ?: "", q.getLong(10))
         }
     }
     return out.sortedByDescending { it.date }
+}
+
+fun fmtSize(b: Long): String = when {
+    b >= 1048576 -> "%.2f MB".format(b / 1048576.0)
+    b >= 1024 -> "${b / 1024} KB"
+    else -> "$b B"
+}
+
+fun fmtDur(ms: Long): String { val t = ms / 1000; return "%d:%02d".format(t / 60, t % 60) }
+
+fun infoText(m: Media): String {
+    val ext = m.name.substringAfterLast('.', "").uppercase().ifEmpty { m.mime.substringAfter('/').uppercase() }
+    val res = if (m.w > 0 && m.h > 0) "${m.w} × ${m.h} px" +
+        (if (!m.video) " (%.1f MP)".format(m.w.toDouble() * m.h / 1_000_000.0) else "") else "-"
+    val sb = StringBuilder()
+    sb.append("Nama: ${m.name}\n")
+    sb.append("Jenis: ${if (m.video) "Video" else "Foto"}\n")
+    sb.append("Format: $ext" + (if (m.mime.isNotEmpty()) " (${m.mime})" else "") + "\n")
+    sb.append("Resolusi: $res\n")
+    sb.append("Ukuran: ${fmtSize(m.size)}\n")
+    if (m.video && m.dur > 0) sb.append("Durasi: ${fmtDur(m.dur)}\n")
+    sb.append("Album: ${m.album}\n")
+    sb.append("Tanggal: " + SimpleDateFormat("d MMMM yyyy, HH:mm", idLocale).format(Date(m.date)))
+    return sb.toString()
+}
+
+fun buildMatrix(b: Float, c: Float, s: Float, f: Int): FloatArray {
+    val m = AColorMatrix().apply { setSaturation(s) }
+    val t = 127.5f * (1 - c) + b * 255f
+    m.postConcat(AColorMatrix(floatArrayOf(c, 0f, 0f, 0f, t, 0f, c, 0f, 0f, t, 0f, 0f, c, 0f, t, 0f, 0f, 0f, 1f, 0f)))
+    when (f) {
+        1 -> m.postConcat(AColorMatrix().apply { setSaturation(0f) })
+        2 -> m.postConcat(AColorMatrix(floatArrayOf(.393f, .769f, .189f, 0f, 0f, .349f, .686f, .168f, 0f, 0f, .272f, .534f, .131f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+        3 -> m.postConcat(AColorMatrix(floatArrayOf(1.1f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, .88f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+        4 -> m.postConcat(AColorMatrix(floatArrayOf(.9f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1.12f, 0f, 0f, 0f, 0f, 0f, 1f, 0f)))
+    }
+    return m.array
 }
 
 class MainActivity : ComponentActivity() {
@@ -146,6 +208,7 @@ fun App() {
     var query by remember { mutableStateOf("") }
     var album by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<Int?>(null) }
+    var editing by remember { mutableStateOf<Media?>(null) }
     var menu by remember { mutableStateOf(false) }
 
     val loader = remember { ImageLoader.Builder(ctx).components { add(VideoFrameDecoder.Factory()) }.crossfade(true).build() }
@@ -217,8 +280,10 @@ fun App() {
                 AnimatedVisibility(viewer != null,
                     enter = fadeIn() + scaleIn(initialScale = 0.92f),
                     exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
-                    Viewer(shown, lastV, pal, onClose = { viewer = null }, onTrashed = { viewer = null; reload++ })
+                    Viewer(shown, lastV, pal, onClose = { viewer = null }, onTrashed = { viewer = null; reload++ },
+                        onEdit = { editing = it })
                 }
+                editing?.let { Editor(it, pal, onClose = { editing = null }, onSaved = { editing = null; viewer = null; reload++ }) }
             }
         }
     }
@@ -276,7 +341,7 @@ fun AlbumGrid(list: List<Media>, pal: Pal, onOpen: (String) -> Unit) {
 }
 
 @Composable
-fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrashed: () -> Unit) {
+fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrashed: () -> Unit, onEdit: (Media) -> Unit) {
     if (list.isEmpty()) return
     val ctx = LocalContext.current
     val pager = rememberPagerState(start.coerceIn(0, list.lastIndex)) { list.size }
@@ -298,11 +363,7 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
                     .putExtra(Intent.EXTRA_STREAM, cur.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 ctx.startActivity(Intent.createChooser(i, "Bagikan"))
             }) { Icon(Icons.Default.Share, "Bagikan", tint = Color.White) }
-            if (!cur.video) IconButton(onClick = {
-                val i = Intent(Intent.ACTION_EDIT).setDataAndType(cur.uri, "image/*")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                runCatching { ctx.startActivity(Intent.createChooser(i, "Edit")) }
-            }) { Icon(Icons.Default.Edit, "Edit", tint = Color.White) }
+            if (!cur.video) IconButton(onClick = { onEdit(cur) }) { Icon(Icons.Default.Edit, "Edit", tint = Color.White) }
             IconButton(onClick = { info = true }) { Icon(Icons.Default.Info, "Info", tint = Color.White) }
             IconButton(onClick = {
                 val sender = MediaStore.createTrashRequest(ctx.contentResolver, listOf(cur.uri), true).intentSender
@@ -313,7 +374,7 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
     if (info) AlertDialog(onDismissRequest = { info = false },
         confirmButton = { TextButton(onClick = { info = false }) { Text("Tutup") } },
         title = { Text("Info") },
-        text = { Text("Nama: ${cur.name}\nAlbum: ${cur.album}\nTanggal: ${dayLabel(cur.date)}\nJenis: ${if (cur.video) "Video" else "Foto"}") })
+        text = { Text(infoText(cur)) })
 }
 
 @Composable
@@ -339,5 +400,126 @@ fun Zoomable(m: Media) {
                 translationX = off.x, translationY = off.y))
         if (m.video) Icon(Icons.Default.PlayCircle, null, tint = Color.White,
             modifier = Modifier.align(Alignment.Center).size(64.dp))
+    }
+}
+
+@Composable
+fun Pill(text: String, selected: Boolean, pal: Pal, onClick: () -> Unit) {
+    Box(Modifier.clip(RoundedCornerShape(20.dp)).background(if (selected) pal.accent else pal.surface)
+        .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Text(text, fontSize = 13.sp, color = if (selected) (if (pal.dark) Color.Black else Color.White) else pal.text)
+    }
+}
+
+@Composable
+fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var bmp by remember { mutableStateOf<Bitmap?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var ratio by remember { mutableIntStateOf(0) }
+    var bright by remember { mutableFloatStateOf(0f) }
+    var contrast by remember { mutableFloatStateOf(1f) }
+    var sat by remember { mutableFloatStateOf(1f) }
+    var filter by remember { mutableIntStateOf(0) }
+    var saving by remember { mutableStateOf(false) }
+    val ratios = listOf("Asli" to 0f, "1:1" to 1f, "4:3" to 4f / 3f, "3:4" to 3f / 4f, "16:9" to 16f / 9f, "9:16" to 9f / 16f)
+    val filters = listOf("Asli", "Hitam Putih", "Sepia", "Hangat", "Dingin")
+    val cm = remember(bright, contrast, sat, filter) { buildMatrix(bright, contrast, sat, filter) }
+    BackHandler(onBack = onClose)
+
+    LaunchedEffect(m.id) {
+        val r = withContext(Dispatchers.IO) {
+            runCatching {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, m.uri)) { d, info, _ ->
+                    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val mx = maxOf(info.size.width, info.size.height)
+                    if (mx > 3072) {
+                        val k = 3072f / mx
+                        d.setTargetSize((info.size.width * k).toInt(), (info.size.height * k).toInt())
+                    }
+                }
+            }.getOrNull()
+        }
+        bmp = r
+        failed = r == null
+    }
+
+    fun save() {
+        val b = bmp ?: return
+        saving = true
+        scope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                val r = ratios[ratio].second
+                var cw = b.width
+                var ch = b.height
+                if (r > 0f) {
+                    if (b.width.toFloat() / b.height > r) cw = (b.height * r).toInt() else ch = (b.width / r).toInt()
+                }
+                val x = (b.width - cw) / 2
+                val y = (b.height - ch) / 2
+                val out = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+                val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(AColorMatrix(cm)) }
+                ACanvas(out).drawBitmap(b, Rect(x, y, x + cw, y + ch), Rect(0, 0, cw, ch), paint)
+                val cv = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME,
+                        "MyPicture_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg")
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MyPicture")
+                }
+                val u = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)!!
+                ctx.contentResolver.openOutputStream(u)!!.use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            }.isSuccess
+            withContext(Dispatchers.Main) {
+                saving = false
+                Toast.makeText(ctx, if (ok) "Tersimpan sebagai salinan di album MyPicture" else "Gagal menyimpan",
+                    Toast.LENGTH_SHORT).show()
+                if (ok) onSaved()
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(pal.bg).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Tutup", tint = pal.text) }
+            Text("Edit", color = pal.text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Button(onClick = { save() }, enabled = bmp != null && !saving) { Text(if (saving) "Menyimpan…" else "Simpan") }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), Alignment.Center) {
+            val b = bmp
+            if (b != null) {
+                val r = if (ratios[ratio].second == 0f) b.width.toFloat() / b.height else ratios[ratio].second
+                Image(bitmap = b.asImageBitmap(), contentDescription = null,
+                    modifier = Modifier.aspectRatio(r).clip(RoundedCornerShape(8.dp)),
+                    contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ComposeColorMatrix(cm)))
+            } else if (failed) Text("Gagal membuka foto", color = pal.text)
+            else CircularProgressIndicator()
+        }
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("↻ Putar", false, pal) {
+                    bmp?.let { b ->
+                        bmp = Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(90f) }, true)
+                    }
+                }
+                ratios.forEachIndexed { i, r -> Pill(r.first, i == ratio, pal) { ratio = i } }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                filters.forEachIndexed { i, n -> Pill(n, i == filter, pal) { filter = i } }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Terang", color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
+                Slider(bright, { bright = it }, valueRange = -0.4f..0.4f)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Kontras", color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
+                Slider(contrast, { contrast = it }, valueRange = 0.6f..1.5f)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Warna", color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
+                Slider(sat, { sat = it }, valueRange = 0f..2f)
+            }
+        }
     }
 }
