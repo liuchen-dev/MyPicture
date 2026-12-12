@@ -4,6 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
@@ -114,6 +120,33 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
     var reload by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf(emptyList<Media>()) }
     LaunchedEffect(granted, reload) { if (granted) items = withContext(Dispatchers.IO) { loadMedia(ctx) } }
+
+    // Muat ulang otomatis: saat aplikasi dibuka kembali + saat ada foto/video baru di penyimpanan
+    val activity = ctx as ComponentActivity
+    DisposableEffect(activity) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) { granted = has(); reload++ }
+        }
+        activity.lifecycle.addObserver(obs)
+        onDispose { activity.lifecycle.removeObserver(obs) }
+    }
+    DisposableEffect(granted) {
+        if (!granted) return@DisposableEffect onDispose { }
+        val handler = Handler(Looper.getMainLooper())
+        val run = Runnable { reload++ }
+        val obs = object : ContentObserver(handler) {
+            override fun onChange(selfChange: Boolean) {
+                handler.removeCallbacks(run)
+                handler.postDelayed(run, 700)
+            }
+        }
+        ctx.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, obs)
+        ctx.contentResolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, obs)
+        onDispose {
+            handler.removeCallbacks(run)
+            ctx.contentResolver.unregisterContentObserver(obs)
+        }
+    }
 
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
@@ -455,7 +488,7 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
             Text(tr("Sentuh layar untuk berinteraksi dengan efeknya.", "Touch the screen to interact with the effect."),
                 color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             Spacer(Modifier.height(32.dp))
-            Text("MyPicture 1.2", color = pal.text.copy(alpha = .4f), fontSize = 12.sp,
+            Text("MyPicture 1.3", color = pal.text.copy(alpha = .4f), fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }
