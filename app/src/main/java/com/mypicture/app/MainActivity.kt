@@ -91,14 +91,22 @@ fun isoDay(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(
 
 fun loadMedia(c: Context): List<Media> {
     val out = mutableListOf<Media>()
-    val f = MediaStore.Files.FileColumns
-    val proj = arrayOf(f._ID, f.DISPLAY_NAME, f.BUCKET_DISPLAY_NAME, f.DATE_TAKEN, f.DATE_MODIFIED, f.MEDIA_TYPE)
-    val sel = "${f.MEDIA_TYPE}=? OR ${f.MEDIA_TYPE}=?"
-    val args = arrayOf(f.MEDIA_TYPE_IMAGE.toString(), f.MEDIA_TYPE_VIDEO.toString())
+    val typeImage = MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
+    val typeVideo = MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+    val proj = arrayOf(
+        MediaStore.Files.FileColumns._ID,
+        MediaStore.Files.FileColumns.DISPLAY_NAME,
+        MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME,
+        MediaStore.Files.FileColumns.DATE_TAKEN,
+        MediaStore.Files.FileColumns.DATE_MODIFIED,
+        MediaStore.Files.FileColumns.MEDIA_TYPE
+    )
+    val sel = MediaStore.Files.FileColumns.MEDIA_TYPE + "=? OR " + MediaStore.Files.FileColumns.MEDIA_TYPE + "=?"
+    val args = arrayOf(typeImage.toString(), typeVideo.toString())
     c.contentResolver.query(MediaStore.Files.getContentUri("external"), proj, sel, args, null)?.use { q ->
         while (q.moveToNext()) {
             val id = q.getLong(0)
-            val video = q.getInt(5) == f.MEDIA_TYPE_VIDEO
+            val video = q.getInt(5) == typeVideo
             val taken = q.getLong(3)
             val date = if (taken > 0) taken else q.getLong(4) * 1000
             val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
