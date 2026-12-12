@@ -4,6 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
+import androidx.compose.foundation.ExperimentalFoundationApi
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,6 +22,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -79,7 +85,7 @@ fun Modifier.popIn(): Modifier = composed {
     graphicsLayer(alpha = a, scaleX = .88f + .12f * a, scaleY = .88f + .12f * a)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
@@ -139,9 +145,33 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
         }
     }
     val albumItems = remember(filtered, album) { if (album == null) emptyList() else filtered.filter { it.album == album } }
+    val visibleList = if (pager.currentPage == 1 && album != null) albumItems else filtered
+
+    // ---- mode pilih ----
+    var selected by remember { mutableStateOf(setOf<Long>()) }
+    val selecting = selected.isNotEmpty()
+    val selItems = items.filter { it.id in selected }
+    var moveOpen by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<Media?>(null) }
+    var infoTarget by remember { mutableStateOf<Media?>(null) }
+    var pendingWrite by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val writeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) pendingWrite?.invoke()
+        pendingWrite = null
+    }
+    val trashLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        if (it.resultCode == Activity.RESULT_OK) { selected = emptySet(); reload++ }
+    }
+    fun toggle(m: Media) { selected = if (m.id in selected) selected - m.id else selected + m.id }
+    fun requestWrite(list: List<Media>, then: () -> Unit) {
+        pendingWrite = then
+        val sender = MediaStore.createWriteRequest(ctx.contentResolver, list.map { it.uri }).intentSender
+        writeLauncher.launch(IntentSenderRequest.Builder(sender).build())
+    }
 
     BackHandler(enabled = album != null && pager.currentPage == 1) { album = null }
     BackHandler(enabled = album == null && pager.currentPage == 1) { scope.launch { pager.animateScrollToPage(0) } }
+    BackHandler(enabled = selecting) { selected = emptySet() }
 
     val scheme = if (pal.dark) darkColorScheme(primary = pal.accent, background = pal.bg, surface = pal.surface,
         onBackground = pal.text, onSurface = pal.text)
@@ -161,30 +191,52 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                     }
                 }) {
                 Column(Modifier.fillMaxSize()) {
-                    Header(
+                    if (selecting) SelectionHeader(selected.size,
+                        visibleList.isNotEmpty() && visibleList.all { it.id in selected }, pal,
+                        onClose = { selected = emptySet() },
+                        onAll = {
+                            selected = if (visibleList.all { it.id in selected }) emptySet()
+                            else selected + visibleList.map { it.id }
+                        })
+                    else Header(
                         title = if (pager.currentPage == 1 && album != null) album!! else "MyPicture",
                         showBack = pager.currentPage == 1 && album != null, pal = pal,
                         searchOpen = searchOpen, query = query, onQuery = { query = it },
                         onBack = { album = null },
                         onSearch = { searchOpen = !searchOpen; if (!searchOpen) query = "" },
                         onSettings = { settings = true })
-                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth()) { page ->
+                    HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), userScrollEnabled = !selecting) { page ->
                         when {
                             !granted -> Center(Icons.Rounded.Lock,
                                 tr("Izin akses foto diperlukan.\nKetuk untuk memberi izin.",
                                     "Photo access is required.\nTap to grant permission."), pal) { permLauncher.launch(perms) }
                             filtered.isEmpty() -> Center(Icons.Rounded.PhotoLibrary,
                                 tr("Tidak ada foto atau video.", "No photos or videos."), pal) {}
-                            page == 0 -> PhotoGrid(filtered, pal, NAV_SPACE) { viewer = filtered to it }
-                            album != null -> PhotoGrid(albumItems, pal, NAV_SPACE) { viewer = albumItems to it }
+                            page == 0 -> PhotoGrid(filtered, pal, NAV_SPACE, selected, { toggle(it) }) { viewer = filtered to it }
+                            album != null -> PhotoGrid(albumItems, pal, NAV_SPACE, selected, { toggle(it) }) { viewer = albumItems to it }
                             else -> AlbumGrid(filtered, pal, NAV_SPACE) { album = it }
                         }
                     }
                 }
-                FloatingNav(pager.currentPage, pal,
-                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)) { i ->
-                    if (i == 1 && pager.currentPage == 1) album = null
-                    scope.launch { pager.animateScrollToPage(i) }
+                AnimatedVisibility(!selecting, Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it }) {
+                    FloatingNav(pager.currentPage, pal,
+                        Modifier.navigationBarsPadding().padding(bottom = 16.dp)) { i ->
+                        if (i == 1 && pager.currentPage == 1) album = null
+                        scope.launch { pager.animateScrollToPage(i) }
+                    }
+                }
+                AnimatedVisibility(selecting, Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it }) {
+                    SelectionBar(selItems.size == 1, pal, Modifier.navigationBarsPadding().padding(bottom = 16.dp),
+                        onShare = { shareMedia(ctx, selItems) },
+                        onMove = { moveOpen = true },
+                        onRename = { renameTarget = selItems.firstOrNull() },
+                        onInfo = { infoTarget = selItems.firstOrNull() },
+                        onDelete = {
+                            val sender = MediaStore.createTrashRequest(ctx.contentResolver, selItems.map { it.uri }, true).intentSender
+                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                        })
                 }
                 AnimatedVisibility(settings,
                     enter = slideInHorizontally { it } + fadeIn(),
@@ -210,6 +262,39 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                     Editor(it, pal, onClose = { editing = null },
                         onSaved = { editing = null; viewer = null; ext = null; reload++ })
                 }
+            }
+
+            if (moveOpen) MoveDialog(items.map { it.album }.distinct().sortedBy { it.lowercase() }, pal,
+                onDismiss = { moveOpen = false }) { name ->
+                moveOpen = false
+                val list = selItems
+                val all = items
+                requestWrite(list) {
+                    scope.launch {
+                        val n = withContext(Dispatchers.IO) { moveMedia(ctx, list, name, all) }
+                        Toast.makeText(ctx, if (n == list.size) tr("Dipindahkan ke $name", "Moved to $name")
+                        else tr("$n dari ${list.size} berhasil dipindahkan", "$n of ${list.size} moved"), Toast.LENGTH_SHORT).show()
+                        selected = emptySet(); reload++
+                    }
+                }
+            }
+            renameTarget?.let { m ->
+                RenameDialog(m, onDismiss = { renameTarget = null }) { newName ->
+                    renameTarget = null
+                    requestWrite(listOf(m)) {
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) { renameMedia(ctx, m, newName) }
+                            Toast.makeText(ctx, if (ok) tr("Nama diubah", "Renamed") else tr("Gagal mengubah nama", "Rename failed"),
+                                Toast.LENGTH_SHORT).show()
+                            selected = emptySet(); reload++
+                        }
+                    }
+                }
+            }
+            infoTarget?.let { m ->
+                AlertDialog(onDismissRequest = { infoTarget = null },
+                    confirmButton = { TextButton(onClick = { infoTarget = null }) { Text(tr("Tutup", "Close")) } },
+                    title = { Text("Info") }, text = { Text(infoText(m)) })
             }
         }
     }
@@ -283,7 +368,7 @@ fun Center(icon: ImageVector, msg: String, pal: Pal, onClick: () -> Unit) {
 }
 
 @Composable
-fun Thumb(m: Media, mod: Modifier) {
+fun Thumb(m: Media, mod: Modifier, selecting: Boolean = false, selected: Boolean = false) {
     val ctx = LocalContext.current
     Box(mod) {
         AsyncImage(ImageRequest.Builder(ctx).data(m.uri).size(300).build(), m.name,
@@ -294,12 +379,18 @@ fun Thumb(m: Media, mod: Modifier) {
             Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(12.dp))
             if (m.dur > 0) Text(fmtDur(m.dur), color = Color.White, fontSize = 10.sp)
         }
+        if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = .28f)))
+        if (selected) Icon(Icons.Rounded.CheckCircle, null, tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp).background(Color.White, CircleShape))
+        else if (selecting) Icon(Icons.Rounded.RadioButtonUnchecked, null, tint = Color.White,
+            modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(22.dp))
     }
 }
 
 @Composable
-fun PhotoGrid(list: List<Media>, pal: Pal, bottom: Dp, onOpen: (Int) -> Unit) {
+fun PhotoGrid(list: List<Media>, pal: Pal, bottom: Dp, selected: Set<Long>, onToggle: (Media) -> Unit, onOpen: (Int) -> Unit) {
     val groups = remember(list, Lang.en) { list.withIndex().groupBy { dayLabel(it.value.date) } }
+    val selecting = selected.isNotEmpty()
     LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = bottom),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -309,8 +400,13 @@ fun PhotoGrid(list: List<Media>, pal: Pal, bottom: Dp, onOpen: (Int) -> Unit) {
                     modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 4.dp))
             }
             items(g, key = { it.value.id }) { iv ->
-                Thumb(iv.value, Modifier.aspectRatio(1f).popIn().clip(RoundedCornerShape(12.dp))
-                    .pressScale { onOpen(iv.index) })
+                val isSel = iv.value.id in selected
+                val sc by animateFloatAsState(if (isSel) .88f else 1f, label = "sel")
+                Thumb(iv.value, Modifier.aspectRatio(1f).popIn().graphicsLayer(scaleX = sc, scaleY = sc)
+                    .clip(RoundedCornerShape(12.dp))
+                    .pressScale(onLong = { onToggle(iv.value) }) {
+                        if (selecting) onToggle(iv.value) else onOpen(iv.index)
+                    }, selecting, isSel)
             }
         }
     }
@@ -337,7 +433,6 @@ fun AlbumGrid(list: List<Media>, pal: Pal, bottom: Dp, onOpen: (String) -> Unit)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx: (Fx) -> Unit,
                    onLang: (Boolean) -> Unit, onBack: () -> Unit) {
@@ -349,49 +444,53 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
             }
             Text(tr("Pengaturan", "Settings"), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = pal.text)
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)
             .navigationBarsPadding()) {
-            SectionTitle(tr("Tema", "Theme"), pal)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                THEMES.forEachIndexed { i, t -> ThemeCard(t, i == themeIdx, pal) { onTheme(i) } }
-            }
-            SectionTitle(tr("Bahasa", "Language"), pal)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("Bahasa Indonesia", !Lang.en, pal) { onLang(false) }
-                Pill("English", Lang.en, pal) { onLang(true) }
-            }
-            SectionTitle(tr("Efek latar", "Background effect"), pal)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Fx.values().forEach { f -> Pill(f.icon + "  " + tr(f.id, f.en), fx == f, pal) { onFx(f) } }
-            }
+            DropdownSetting(tr("Tema", "Theme"), THEMES.map { tr(it.nameId, it.nameEn) },
+                THEMES.map { it.pal.accent }, themeIdx, pal, onTheme)
+            DropdownSetting(tr("Bahasa", "Language"), listOf("Bahasa Indonesia", "English"), null,
+                if (Lang.en) 1 else 0, pal) { onLang(it == 1) }
+            DropdownSetting(tr("Efek latar", "Background effect"),
+                Fx.values().map { it.icon + "  " + tr(it.id, it.en) }, null, fx.ordinal, pal) { onFx(Fx.values()[it]) }
             Text(tr("Sentuh layar untuk berinteraksi dengan efeknya.", "Touch the screen to interact with the effect."),
-                color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+                color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             Spacer(Modifier.height(32.dp))
-            Text("MyPicture 1.1", color = pal.text.copy(alpha = .4f), fontSize = 12.sp,
+            Text("MyPicture 1.2", color = pal.text.copy(alpha = .4f), fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally))
-            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String, pal: Pal) {
-    Text(text, color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-        modifier = Modifier.padding(top = 26.dp, bottom = 12.dp))
-}
-
-@Composable
-private fun ThemeCard(t: ThemeDef, selected: Boolean, pal: Pal, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    val tp = t.pal
-    Column(Modifier.width(104.dp).clip(shape).background(tp.bg)
-        .border(if (selected) 2.dp else 1.dp, if (selected) tp.accent else pal.text.copy(alpha = .18f), shape)
-        .pressScale(onClick).padding(12.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(20.dp).clip(CircleShape).background(tp.accent))
-            Box(Modifier.size(20.dp).clip(CircleShape).background(tp.surface).border(1.dp, tp.text.copy(alpha = .2f), CircleShape))
+fun DropdownSetting(title: String, options: List<String>, dots: List<Color>?, selected: Int, pal: Pal,
+                    onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.padding(bottom = 18.dp)) {
+        Text(title, color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+            modifier = Modifier.padding(bottom = 8.dp))
+        Box {
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pal.surface)
+                .clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (dots != null) {
+                    Box(Modifier.size(18.dp).clip(CircleShape).background(dots[selected]))
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text(options[selected], color = pal.text, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.KeyboardArrowDown, null, tint = pal.text.copy(alpha = .7f))
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEachIndexed { i, o ->
+                    val lead: (@Composable () -> Unit)? = if (dots != null) {
+                        { Box(Modifier.size(16.dp).clip(CircleShape).background(dots[i])) }
+                    } else null
+                    val trail: (@Composable () -> Unit)? = if (i == selected) {
+                        { Icon(Icons.Rounded.Check, null) }
+                    } else null
+                    DropdownMenuItem(text = { Text(o) }, leadingIcon = lead, trailingIcon = trail,
+                        onClick = { onPick(i); open = false })
+                }
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(tr(t.nameId, t.nameEn), color = tp.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2)
     }
 }

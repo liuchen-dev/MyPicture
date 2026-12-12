@@ -47,7 +47,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.composed
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -87,14 +91,18 @@ import java.util.Locale
 
 data class Media(val id: Long, val uri: Uri, val name: String, val album: String,
                  val date: Long, val video: Boolean, val size: Long = 0, val w: Int = 0, val h: Int = 0,
-                 val mime: String = "", val dur: Long = 0)
+                 val mime: String = "", val dur: Long = 0, val rel: String = "")
 
-fun Modifier.pressScale(onClick: () -> Unit): Modifier = composed {
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.pressScale(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
+    val haptic = LocalHapticFeedback.current
     val sc by animateFloatAsState(if (pressed) 0.93f else 1f, label = "press")
     this.graphicsLayer(scaleX = sc, scaleY = sc)
-        .clickable(interactionSource = src, indication = LocalIndication.current, onClick = onClick)
+        .combinedClickable(interactionSource = src, indication = LocalIndication.current,
+            onLongClick = onLong?.let { f -> { haptic.performHapticFeedback(HapticFeedbackType.LongPress); f() } },
+            onClick = onClick)
 }
 
 val LocalLoader = staticCompositionLocalOf<ImageLoader> { error("no loader") }
@@ -117,7 +125,8 @@ fun loadMedia(c: Context): List<Media> {
         MediaStore.MediaColumns.WIDTH,
         MediaStore.MediaColumns.HEIGHT,
         MediaStore.MediaColumns.MIME_TYPE,
-        MediaStore.MediaColumns.DURATION
+        MediaStore.MediaColumns.DURATION,
+        MediaStore.MediaColumns.RELATIVE_PATH
     )
     val sel = MediaStore.Files.FileColumns.MEDIA_TYPE + "=? OR " + MediaStore.Files.FileColumns.MEDIA_TYPE + "=?"
     val args = arrayOf(typeImage.toString(), typeVideo.toString())
@@ -129,7 +138,7 @@ fun loadMedia(c: Context): List<Media> {
             val date = if (taken > 0) taken else q.getLong(4) * 1000
             val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             out += Media(id, ContentUris.withAppendedId(base, id), q.getString(1) ?: "", q.getString(2) ?: tr("Lainnya","Other"),
-                date, video, q.getLong(6), q.getInt(7), q.getInt(8), q.getString(9) ?: "", q.getLong(10))
+                date, video, q.getLong(6), q.getInt(7), q.getInt(8), q.getString(9) ?: "", q.getLong(10), q.getString(11) ?: "")
         }
     }
     return out.sortedByDescending { it.date }

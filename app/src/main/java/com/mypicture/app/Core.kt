@@ -36,4 +36,6 @@ enum class Fx(val id: String, val en: String, val icon: String) {
     SNOW("Salju & musim dingin", "Snow & winter", "❄"),
     FIREFLY("Kunang-kunang", "Fireflies", "✨"),
     STARS("Bintang berkelip", "Twinkling stars", "⭐"),
+    LEAVES("Daun gugur (musim gugur)", "Autumn leaves", "🍁"),
+    METEOR("Bintang jatuh", "Shooting stars", "🌠"),
 }
