@@ -28,6 +28,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -178,16 +179,38 @@ fun buildMatrix(b: Float, c: Float, s: Float, f: Int): FloatArray {
     return m.array
 }
 
+fun resolveExternal(c: Context, uri: Uri, type: String?): Media {
+    var name = uri.lastPathSegment ?: "Berkas"
+    var size = 0L
+    runCatching {
+        c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { q ->
+            if (q.moveToFirst()) {
+                q.getString(0)?.let { name = it }
+                size = q.getLong(1)
+            }
+        }
+    }
+    val mime = c.contentResolver.getType(uri) ?: type ?: ""
+    return Media(uri.hashCode().toLong(), uri, name, "Dibuka dari aplikasi lain", System.currentTimeMillis(),
+        mime.startsWith("video/"), size, 0, 0, mime, 0)
+}
+
 class MainActivity : ComponentActivity() {
+    private val incoming = mutableStateOf<Intent?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { App() }
+        if (savedInstanceState == null) incoming.value = intent
+        setContent { App(incoming.value) { incoming.value = null } }
+    }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        incoming.value = intent
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun App() {
+fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("mypicture", 0) }
     var themeIdx by remember { mutableIntStateOf(prefs.getInt("theme", 0)) }
@@ -209,6 +232,14 @@ fun App() {
     var album by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<Int?>(null) }
     var editing by remember { mutableStateOf<Media?>(null) }
+    var ext by remember { mutableStateOf<Media?>(null) }
+    LaunchedEffect(incoming) {
+        val uri = incoming?.data
+        if (incoming != null && incoming.action == Intent.ACTION_VIEW && uri != null) {
+            ext = withContext(Dispatchers.IO) { resolveExternal(ctx, uri, incoming.type) }
+            onConsumed()
+        }
+    }
     var menu by remember { mutableStateOf(false) }
 
     val loader = remember { ImageLoader.Builder(ctx).components { add(VideoFrameDecoder.Factory()) }.crossfade(true).build() }
@@ -283,7 +314,12 @@ fun App() {
                     Viewer(shown, lastV, pal, onClose = { viewer = null }, onTrashed = { viewer = null; reload++ },
                         onEdit = { editing = it })
                 }
-                editing?.let { Editor(it, pal, onClose = { editing = null }, onSaved = { editing = null; viewer = null; reload++ }) }
+                ext?.let { m ->
+                    Viewer(listOf(m), 0, pal, onClose = { ext = null }, onTrashed = { ext = null; reload++ },
+                        onEdit = { editing = it })
+                }
+                editing?.let { Editor(it, pal, onClose = { editing = null },
+                    onSaved = { editing = null; viewer = null; ext = null; reload++ }) }
             }
         }
     }
