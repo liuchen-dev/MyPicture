@@ -2,6 +2,7 @@ package com.mypicture.app
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -110,7 +111,7 @@ private val idLocale get() = if (Lang.en) Locale.ENGLISH else Locale("id", "ID")
 fun dayLabel(ms: Long): String = SimpleDateFormat("d MMMM yyyy", idLocale).format(Date(ms))
 fun isoDay(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
 
-fun loadMedia(c: Context): List<Media> {
+fun loadMedia(c: Context, trashedOnly: Boolean = false): List<Media> {
     val out = mutableListOf<Media>()
     val typeImage = MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE
     val typeVideo = MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
@@ -130,7 +131,12 @@ fun loadMedia(c: Context): List<Media> {
     )
     val sel = MediaStore.Files.FileColumns.MEDIA_TYPE + "=? OR " + MediaStore.Files.FileColumns.MEDIA_TYPE + "=?"
     val args = arrayOf(typeImage.toString(), typeVideo.toString())
-    c.contentResolver.query(MediaStore.Files.getContentUri("external"), proj, sel, args, null)?.use { q ->
+    val query = Bundle().apply {
+        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, sel)
+        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
+        if (trashedOnly) putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+    }
+    c.contentResolver.query(MediaStore.Files.getContentUri("external"), proj, query, null)?.use { q ->
         while (q.moveToNext()) {
             val id = q.getLong(0)
             val video = q.getInt(5) == typeVideo
@@ -223,6 +229,7 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
     val trashLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         if (it.resultCode == Activity.RESULT_OK) onTrashed()
     }
+    var confirmDelete by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
     val cur = list[pager.currentPage.coerceIn(0, list.lastIndex)]
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -240,12 +247,12 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
             }) { Icon(Icons.Rounded.IosShare, tr("Bagikan","Share"), tint = Color.White) }
             if (!cur.video) IconButton(onClick = { onEdit(cur) }) { Icon(Icons.Rounded.Edit, "Edit", tint = Color.White) }
             IconButton(onClick = { info = true }) { Icon(Icons.Rounded.Info, "Info", tint = Color.White) }
-            IconButton(onClick = {
-                val sender = MediaStore.createTrashRequest(ctx.contentResolver, listOf(cur.uri), true).intentSender
-                trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-            }) { Icon(Icons.Rounded.Delete, tr("Hapus","Delete"), tint = Color.White) }
+            IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, tr("Hapus","Delete"), tint = Color.White) }
         }
     }
+    if (confirmDelete) DeleteDialog(1, onDismiss = { confirmDelete = false },
+        onTrash = { confirmDelete = false; launchRemoval(ctx, trashLauncher, listOf(cur), permanent = false) },
+        onDelete = { confirmDelete = false; launchRemoval(ctx, trashLauncher, listOf(cur), permanent = true) })
     if (info) AlertDialog(onDismissRequest = { info = false },
         confirmButton = { TextButton(onClick = { info = false }) { Text(tr("Tutup","Close")) } },
         title = { Text(tr("Info","Info")) },

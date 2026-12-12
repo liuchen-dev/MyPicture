@@ -157,6 +157,8 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
     var editing by remember { mutableStateOf<Media?>(null) }
     var ext by remember { mutableStateOf<Media?>(null) }
     var settings by remember { mutableStateOf(false) }
+    var trashOpen by remember { mutableStateOf(false) }
+    var deleteOpen by remember { mutableStateOf(false) }
     LaunchedEffect(incoming) {
         val uri = incoming?.data
         if (incoming != null && incoming.action == Intent.ACTION_VIEW && uri != null) {
@@ -266,10 +268,7 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                         onMove = { moveOpen = true },
                         onRename = { renameTarget = selItems.firstOrNull() },
                         onInfo = { infoTarget = selItems.firstOrNull() },
-                        onDelete = {
-                            val sender = MediaStore.createTrashRequest(ctx.contentResolver, selItems.map { it.uri }, true).intentSender
-                            trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                        })
+                        onDelete = { deleteOpen = true })
                 }
                 AnimatedVisibility(settings,
                     enter = slideInHorizontally { it } + fadeIn(),
@@ -278,7 +277,13 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                         onTheme = { themeIdx = it; prefs.edit().putInt("theme", it).apply() },
                         fx = fx, onFx = { fx = it; prefs.edit().putString("fx", it.name).apply() },
                         onLang = { Lang.en = it; prefs.edit().putInt("lang", if (it) 1 else 0).apply() },
+                        onTrash = { trashOpen = true },
                         onBack = { settings = false })
+                }
+                AnimatedVisibility(trashOpen,
+                    enter = slideInHorizontally { it } + fadeIn(),
+                    exit = slideOutHorizontally { it } + fadeOut()) {
+                    TrashScreen(pal, reload, onChanged = { reload++ }, onBack = { trashOpen = false })
                 }
                 EffectLayer(fx, pal, touch)
                 AnimatedVisibility(viewer != null,
@@ -297,6 +302,9 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                 }
             }
 
+            if (deleteOpen) DeleteDialog(selItems.size, onDismiss = { deleteOpen = false },
+                onTrash = { deleteOpen = false; launchRemoval(ctx, trashLauncher, selItems, permanent = false) },
+                onDelete = { deleteOpen = false; launchRemoval(ctx, trashLauncher, selItems, permanent = true) })
             if (moveOpen) MoveDialog(items.map { it.album }.distinct().sortedBy { it.lowercase() }, pal,
                 onDismiss = { moveOpen = false }) { name ->
                 moveOpen = false
@@ -468,7 +476,7 @@ fun AlbumGrid(list: List<Media>, pal: Pal, bottom: Dp, onOpen: (String) -> Unit)
 
 @Composable
 fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx: (Fx) -> Unit,
-                   onLang: (Boolean) -> Unit, onBack: () -> Unit) {
+                   onLang: (Boolean) -> Unit, onTrash: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(pal.bg).statusBarsPadding()) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -487,8 +495,10 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
                 Fx.values().map { it.icon + "  " + tr(it.id, it.en) }, null, fx.ordinal, pal) { onFx(Fx.values()[it]) }
             Text(tr("Sentuh layar untuk berinteraksi dengan efeknya.", "Touch the screen to interact with the effect."),
                 color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            Spacer(Modifier.height(18.dp))
+            TrashRow(pal, onTrash)
             Spacer(Modifier.height(32.dp))
-            Text("MyPicture 1.3", color = pal.text.copy(alpha = .4f), fontSize = 12.sp,
+            Text("MyPicture 1.4", color = pal.text.copy(alpha = .4f), fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.CenterHorizontally))
         }
     }

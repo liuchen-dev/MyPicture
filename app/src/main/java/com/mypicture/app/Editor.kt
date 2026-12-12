@@ -357,7 +357,9 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
                     TextButton(onClick = { tool = Tool.NONE }) { Text(tr("Batal", "Cancel")) }
                     Text(tr("Geser sudut / sisi kotak untuk mengatur ukuran", "Drag corners / edges to resize"),
                         color = pal.text.copy(alpha = .55f), fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
-                    Button(onClick = { applyCrop() }) { Text(tr("Terapkan", "Apply")) }
+                    FilledIconButton(onClick = { applyCrop() }, modifier = Modifier.size(44.dp)) {
+                        Icon(Icons.Rounded.Check, tr("Terapkan", "Apply"))
+                    }
                 }
             }
             Tool.FILTER -> Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
