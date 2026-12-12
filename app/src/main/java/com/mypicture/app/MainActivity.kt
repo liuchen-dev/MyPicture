@@ -31,6 +31,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
@@ -56,7 +57,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -87,15 +89,6 @@ data class Media(val id: Long, val uri: Uri, val name: String, val album: String
                  val date: Long, val video: Boolean, val size: Long = 0, val w: Int = 0, val h: Int = 0,
                  val mime: String = "", val dur: Long = 0)
 
-class Pal(val dark: Boolean, val bg: Color, val surface: Color, val accent: Color, val text: Color)
-
-val THEMES = listOf(
-    "Gelap" to Pal(true, Color(0xFF0E0E10), Color(0xFF1A1A1E), Color(0xFF8AB4F8), Color(0xFFE8E8EA)),
-    "Biru Neon Gelap" to Pal(true, Color(0xFF0A1020), Color(0xFF121B33), Color(0xFF38BDF8), Color(0xFFDCE8F5)),
-    "Biru Langit Lembut" to Pal(false, Color(0xFFEAF4FD), Color(0xFFD6E9F8), Color(0xFF4A9BD9), Color(0xFF1B2B3A)),
-    "Putih" to Pal(false, Color.White, Color(0xFFF2F2F2), Color(0xFF1A73E8), Color(0xFF202124)),
-)
-
 fun Modifier.pressScale(onClick: () -> Unit): Modifier = composed {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
@@ -105,7 +98,7 @@ fun Modifier.pressScale(onClick: () -> Unit): Modifier = composed {
 }
 
 val LocalLoader = staticCompositionLocalOf<ImageLoader> { error("no loader") }
-private val idLocale = Locale("id", "ID")
+private val idLocale get() = if (Lang.en) Locale.ENGLISH else Locale("id", "ID")
 fun dayLabel(ms: Long): String = SimpleDateFormat("d MMMM yyyy", idLocale).format(Date(ms))
 fun isoDay(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
 
@@ -135,7 +128,7 @@ fun loadMedia(c: Context): List<Media> {
             val taken = q.getLong(3)
             val date = if (taken > 0) taken else q.getLong(4) * 1000
             val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            out += Media(id, ContentUris.withAppendedId(base, id), q.getString(1) ?: "", q.getString(2) ?: "Lainnya",
+            out += Media(id, ContentUris.withAppendedId(base, id), q.getString(1) ?: "", q.getString(2) ?: tr("Lainnya","Other"),
                 date, video, q.getLong(6), q.getInt(7), q.getInt(8), q.getString(9) ?: "", q.getLong(10))
         }
     }
@@ -155,14 +148,14 @@ fun infoText(m: Media): String {
     val res = if (m.w > 0 && m.h > 0) "${m.w} × ${m.h} px" +
         (if (!m.video) " (%.1f MP)".format(m.w.toDouble() * m.h / 1_000_000.0) else "") else "-"
     val sb = StringBuilder()
-    sb.append("Nama: ${m.name}\n")
-    sb.append("Jenis: ${if (m.video) "Video" else "Foto"}\n")
-    sb.append("Format: $ext" + (if (m.mime.isNotEmpty()) " (${m.mime})" else "") + "\n")
-    sb.append("Resolusi: $res\n")
-    sb.append("Ukuran: ${fmtSize(m.size)}\n")
-    if (m.video && m.dur > 0) sb.append("Durasi: ${fmtDur(m.dur)}\n")
+    sb.append(tr("Nama","Name") + ": ${m.name}\n")
+    sb.append(tr("Jenis","Type") + ": ${if (m.video) "Video" else tr("Foto","Photo")}\n")
+    sb.append(tr("Format","Format") + ": $ext" + (if (m.mime.isNotEmpty()) " (${m.mime})" else "") + "\n")
+    sb.append(tr("Resolusi","Resolution") + ": $res\n")
+    sb.append(tr("Ukuran","Size") + ": ${fmtSize(m.size)}\n")
+    if (m.video && m.dur > 0) sb.append(tr("Durasi","Duration") + ": ${fmtDur(m.dur)}\n")
     sb.append("Album: ${m.album}\n")
-    sb.append("Tanggal: " + SimpleDateFormat("d MMMM yyyy, HH:mm", idLocale).format(Date(m.date)))
+    sb.append(tr("Tanggal","Date") + ": " + SimpleDateFormat("d MMMM yyyy, HH:mm", idLocale).format(Date(m.date)))
     return sb.toString()
 }
 
@@ -180,7 +173,7 @@ fun buildMatrix(b: Float, c: Float, s: Float, f: Int): FloatArray {
 }
 
 fun resolveExternal(c: Context, uri: Uri, type: String?): Media {
-    var name = uri.lastPathSegment ?: "Berkas"
+    var name = uri.lastPathSegment ?: tr("Berkas","File")
     var size = 0L
     runCatching {
         c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { q ->
@@ -191,7 +184,7 @@ fun resolveExternal(c: Context, uri: Uri, type: String?): Media {
         }
     }
     val mime = c.contentResolver.getType(uri) ?: type ?: ""
-    return Media(uri.hashCode().toLong(), uri, name, "Dibuka dari aplikasi lain", System.currentTimeMillis(),
+    return Media(uri.hashCode().toLong(), uri, name, tr("Dibuka dari aplikasi lain","Opened from another app"), System.currentTimeMillis(),
         mime.startsWith("video/"), size, 0, 0, mime, 0)
 }
 
@@ -199,180 +192,16 @@ class MainActivity : ComponentActivity() {
     private val incoming = mutableStateOf<Intent?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val sp = getSharedPreferences("mypicture", 0)
+        Lang.en = if (sp.contains("lang")) sp.getInt("lang", 0) == 1
+        else Locale.getDefault().language !in listOf("in", "id")
         if (savedInstanceState == null) incoming.value = intent
         setContent { App(incoming.value) { incoming.value = null } }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         incoming.value = intent
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun App(incoming: Intent?, onConsumed: () -> Unit) {
-    val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("mypicture", 0) }
-    var themeIdx by remember { mutableIntStateOf(prefs.getInt("theme", 0)) }
-    val pal = THEMES[themeIdx].second
-    val perms = if (Build.VERSION.SDK_INT >= 33)
-        arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-    else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    fun has() = perms.all { ContextCompat.checkSelfPermission(ctx, it) == PackageManager.PERMISSION_GRANTED }
-    var granted by remember { mutableStateOf(has()) }
-    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = has() }
-    LaunchedEffect(Unit) { if (!granted) permLauncher.launch(perms) }
-
-    var reload by remember { mutableIntStateOf(0) }
-    var items by remember { mutableStateOf(emptyList<Media>()) }
-    LaunchedEffect(granted, reload) { if (granted) items = withContext(Dispatchers.IO) { loadMedia(ctx) } }
-
-    var tab by remember { mutableIntStateOf(0) }
-    var query by remember { mutableStateOf("") }
-    var album by remember { mutableStateOf<String?>(null) }
-    var viewer by remember { mutableStateOf<Int?>(null) }
-    var editing by remember { mutableStateOf<Media?>(null) }
-    var ext by remember { mutableStateOf<Media?>(null) }
-    LaunchedEffect(incoming) {
-        val uri = incoming?.data
-        if (incoming != null && incoming.action == Intent.ACTION_VIEW && uri != null) {
-            ext = withContext(Dispatchers.IO) { resolveExternal(ctx, uri, incoming.type) }
-            onConsumed()
-        }
-    }
-    var menu by remember { mutableStateOf(false) }
-
-    val loader = remember { ImageLoader.Builder(ctx).components { add(VideoFrameDecoder.Factory()) }.crossfade(true).build() }
-    val q = query.trim().lowercase()
-    val filtered = remember(items, q) {
-        if (q.isEmpty()) items else items.filter {
-            it.name.lowercase().contains(q) || it.album.lowercase().contains(q) ||
-                dayLabel(it.date).lowercase().contains(q) || isoDay(it.date).contains(q)
-        }
-    }
-    val shown = if (tab == 1 && album != null) filtered.filter { it.album == album } else filtered
-
-    val scheme = if (pal.dark) darkColorScheme(primary = pal.accent, background = pal.bg, surface = pal.surface,
-        onBackground = pal.text, onSurface = pal.text)
-    else lightColorScheme(primary = pal.accent, background = pal.bg, surface = pal.surface,
-        onBackground = pal.text, onSurface = pal.text)
-
-    MaterialTheme(colorScheme = scheme) {
-        CompositionLocalProvider(LocalLoader provides loader) {
-            Box(Modifier.fillMaxSize().background(pal.bg)) {
-                Scaffold(
-                    containerColor = pal.bg,
-                    topBar = {
-                        Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (tab == 1 && album != null)
-                                    IconButton(onClick = { album = null }) { Icon(Icons.Default.ArrowBack, "Kembali") }
-                                Text(if (tab == 1 && album != null) album!! else "MyPicture", fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold, color = pal.text, modifier = Modifier.weight(1f))
-                                Box {
-                                    IconButton(onClick = { menu = true }) { Icon(Icons.Default.Palette, "Tema", tint = pal.accent) }
-                                    DropdownMenu(menu, { menu = false }) {
-                                        THEMES.forEachIndexed { i, t ->
-                                            DropdownMenuItem(
-                                                text = { Text(t.first + if (i == themeIdx) "  ✓" else "") },
-                                                onClick = { themeIdx = i; prefs.edit().putInt("theme", i).apply(); menu = false })
-                                        }
-                                    }
-                                }
-                            }
-                            OutlinedTextField(
-                                value = query, onValueChange = { query = it }, singleLine = true,
-                                placeholder = { Text("Cari nama berkas, album, atau tanggal") },
-                                leadingIcon = { Icon(Icons.Default.Search, null) },
-                                shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(),
-                                keyboardOptions = KeyboardOptions.Default)
-                        }
-                    },
-                    bottomBar = {
-                        NavigationBar(containerColor = pal.surface) {
-                            NavigationBarItem(selected = tab == 0, onClick = { tab = 0 },
-                                icon = { Icon(Icons.Default.Photo, null) }, label = { Text("Foto") })
-                            NavigationBarItem(selected = tab == 1, onClick = { tab = 1 },
-                                icon = { Icon(Icons.Default.PhotoLibrary, null) }, label = { Text("Album") })
-                        }
-                    }
-                ) { pad ->
-                    Box(Modifier.padding(pad).fillMaxSize()) {
-                        when {
-                            !granted -> Center("Izin akses foto diperlukan.\nKetuk untuk memberi izin.") { permLauncher.launch(perms) }
-                            shown.isEmpty() -> Center("Tidak ada foto atau video.") {}
-                            tab == 0 || album != null -> PhotoGrid(shown, pal) { viewer = it }
-                            else -> AlbumGrid(filtered, pal) { album = it }
-                        }
-                    }
-                }
-                var lastV by remember { mutableIntStateOf(0) }
-                viewer?.let { lastV = it }
-                AnimatedVisibility(viewer != null,
-                    enter = fadeIn() + scaleIn(initialScale = 0.92f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
-                    Viewer(shown, lastV, pal, onClose = { viewer = null }, onTrashed = { viewer = null; reload++ },
-                        onEdit = { editing = it })
-                }
-                ext?.let { m ->
-                    Viewer(listOf(m), 0, pal, onClose = { ext = null }, onTrashed = { ext = null; reload++ },
-                        onEdit = { editing = it })
-                }
-                editing?.let { Editor(it, pal, onClose = { editing = null },
-                    onSaved = { editing = null; viewer = null; ext = null; reload++ }) }
-            }
-        }
-    }
-}
-
-@Composable
-fun Center(msg: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxSize().clickable { onClick() }, Alignment.Center) {
-        Text(msg, color = MaterialTheme.colorScheme.onBackground.copy(alpha = .7f))
-    }
-}
-
-@Composable
-fun Thumb(m: Media, mod: Modifier) {
-    val ctx = LocalContext.current
-    Box(mod) {
-        AsyncImage(ImageRequest.Builder(ctx).data(m.uri).size(300).build(), m.name,
-            imageLoader = LocalLoader.current, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        if (m.video) Icon(Icons.Default.PlayCircle, null, tint = Color.White,
-            modifier = Modifier.align(Alignment.Center).size(32.dp))
-    }
-}
-
-@Composable
-fun PhotoGrid(list: List<Media>, pal: Pal, onOpen: (Int) -> Unit) {
-    val groups = remember(list) { list.withIndex().groupBy { dayLabel(it.value.date) } }
-    LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        groups.forEach { (label, g) ->
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(label, color = pal.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
-            }
-            items(g, key = { it.value.id }) { iv ->
-                Thumb(iv.value, Modifier.aspectRatio(1f).pressScale { onOpen(iv.index) })
-            }
-        }
-    }
-}
-
-@Composable
-fun AlbumGrid(list: List<Media>, pal: Pal, onOpen: (String) -> Unit) {
-    val albums = remember(list) { list.groupBy { it.album }.entries.sortedBy { it.key.lowercase() } }
-    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(albums, key = { it.key }) { (name, ms) ->
-            Column(Modifier.pressScale { onOpen(name) }) {
-                Thumb(ms.first(), Modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp)).background(pal.surface))
-                Text(name, color = pal.text, fontWeight = FontWeight.Medium, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                Text("${ms.size} item", color = pal.text.copy(alpha = .6f), fontSize = 12.sp)
-            }
-        }
     }
 }
 
@@ -390,26 +219,27 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { list[it].id }) { p -> Zoomable(list[p]) }
         IconButton(onClick = onClose, Modifier.statusBarsPadding().padding(4.dp)) {
-            Icon(Icons.Default.ArrowBack, "Kembali", tint = Color.White)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Kembali","Back"), tint = Color.White)
         }
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x99000000))
-            .navigationBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 20.dp)
+            .clip(RoundedCornerShape(28.dp)).background(Color(0x99000000))
+            .padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = {
                 val i = Intent(Intent.ACTION_SEND).setType(if (cur.video) "video/*" else "image/*")
                     .putExtra(Intent.EXTRA_STREAM, cur.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                ctx.startActivity(Intent.createChooser(i, "Bagikan"))
-            }) { Icon(Icons.Default.Share, "Bagikan", tint = Color.White) }
-            if (!cur.video) IconButton(onClick = { onEdit(cur) }) { Icon(Icons.Default.Edit, "Edit", tint = Color.White) }
-            IconButton(onClick = { info = true }) { Icon(Icons.Default.Info, "Info", tint = Color.White) }
+                ctx.startActivity(Intent.createChooser(i, tr("Bagikan","Share")))
+            }) { Icon(Icons.Rounded.IosShare, tr("Bagikan","Share"), tint = Color.White) }
+            if (!cur.video) IconButton(onClick = { onEdit(cur) }) { Icon(Icons.Rounded.Edit, "Edit", tint = Color.White) }
+            IconButton(onClick = { info = true }) { Icon(Icons.Rounded.Info, "Info", tint = Color.White) }
             IconButton(onClick = {
                 val sender = MediaStore.createTrashRequest(ctx.contentResolver, listOf(cur.uri), true).intentSender
                 trashLauncher.launch(IntentSenderRequest.Builder(sender).build())
-            }) { Icon(Icons.Default.Delete, "Hapus", tint = Color.White) }
+            }) { Icon(Icons.Rounded.Delete, tr("Hapus","Delete"), tint = Color.White) }
         }
     }
     if (info) AlertDialog(onDismissRequest = { info = false },
-        confirmButton = { TextButton(onClick = { info = false }) { Text("Tutup") } },
-        title = { Text("Info") },
+        confirmButton = { TextButton(onClick = { info = false }) { Text(tr("Tutup","Close")) } },
+        title = { Text(tr("Info","Info")) },
         text = { Text(infoText(cur)) })
 }
 
@@ -434,7 +264,7 @@ fun Zoomable(m: Media) {
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale,
                 translationX = off.x, translationY = off.y))
-        if (m.video) Icon(Icons.Default.PlayCircle, null, tint = Color.White,
+        if (m.video) Icon(Icons.Rounded.PlayCircle, null, tint = Color.White,
             modifier = Modifier.align(Alignment.Center).size(64.dp))
     }
 }
@@ -459,8 +289,8 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
     var sat by remember { mutableFloatStateOf(1f) }
     var filter by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
-    val ratios = listOf("Asli" to 0f, "1:1" to 1f, "4:3" to 4f / 3f, "3:4" to 3f / 4f, "16:9" to 16f / 9f, "9:16" to 9f / 16f)
-    val filters = listOf("Asli", "Hitam Putih", "Sepia", "Hangat", "Dingin")
+    val ratios = listOf(tr("Asli","Original") to 0f, "1:1" to 1f, "4:3" to 4f / 3f, "3:4" to 3f / 4f, "16:9" to 16f / 9f, "9:16" to 9f / 16f)
+    val filters = listOf(tr("Asli","Original"), tr("Hitam Putih","B&W"), "Sepia", tr("Hangat","Warm"), tr("Dingin","Cool"))
     val cm = remember(bright, contrast, sat, filter) { buildMatrix(bright, contrast, sat, filter) }
     BackHandler(onBack = onClose)
 
@@ -508,7 +338,7 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
             }.isSuccess
             withContext(Dispatchers.Main) {
                 saving = false
-                Toast.makeText(ctx, if (ok) "Tersimpan sebagai salinan di album MyPicture" else "Gagal menyimpan",
+                Toast.makeText(ctx, if (ok) tr("Tersimpan sebagai salinan di album MyPicture","Saved as a copy in the MyPicture album") else tr("Gagal menyimpan","Save failed"),
                     Toast.LENGTH_SHORT).show()
                 if (ok) onSaved()
             }
@@ -517,9 +347,9 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(pal.bg).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Tutup", tint = pal.text) }
-            Text("Edit", color = pal.text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-            Button(onClick = { save() }, enabled = bmp != null && !saving) { Text(if (saving) "Menyimpan…" else "Simpan") }
+            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, tr("Tutup","Close"), tint = pal.text) }
+            Text(tr("Edit","Edit"), color = pal.text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Button(onClick = { save() }, enabled = bmp != null && !saving) { Text(if (saving) tr("Menyimpan…","Saving…") else tr("Simpan","Save")) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp), Alignment.Center) {
             val b = bmp
@@ -528,12 +358,12 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
                 Image(bitmap = b.asImageBitmap(), contentDescription = null,
                     modifier = Modifier.aspectRatio(r).clip(RoundedCornerShape(8.dp)),
                     contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ComposeColorMatrix(cm)))
-            } else if (failed) Text("Gagal membuka foto", color = pal.text)
+            } else if (failed) Text(tr("Gagal membuka foto","Failed to open photo"), color = pal.text)
             else CircularProgressIndicator()
         }
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill("↻ Putar", false, pal) {
+                Pill(tr("↻ Putar","↻ Rotate"), false, pal) {
                     bmp?.let { b ->
                         bmp = Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(90f) }, true)
                     }
@@ -545,15 +375,15 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
                 filters.forEachIndexed { i, n -> Pill(n, i == filter, pal) { filter = i } }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Terang", color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
+                Text(tr("Terang","Brightness"), color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
                 Slider(bright, { bright = it }, valueRange = -0.4f..0.4f)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Kontras", color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
+                Text(tr("Kontras","Contrast"), color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
                 Slider(contrast, { contrast = it }, valueRange = 0.6f..1.5f)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Warna", color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
+                Text(tr("Warna","Color"), color = pal.text, fontSize = 12.sp, modifier = Modifier.width(60.dp))
                 Slider(sat, { sat = it }, valueRange = 0f..2f)
             }
         }
