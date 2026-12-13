@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,135 +44,106 @@ import java.util.Locale
 
 private fun cleanAlbumName(s: String) = s.replace(Regex("[\\\\/:*?\"<>|]"), "").trim()
 
-/** Kerangka dialog modern: kartu membulat, ikon bercahaya, muncul dengan animasi membal. */
+/** Dialog sederhana & ringan: kartu kecil, judul, isi, tombol teks di kanan bawah. */
 @Composable
-fun AppDialog(onDismiss: () -> Unit, icon: ImageVector, tint: Color, title: String,
-              content: @Composable ColumnScope.() -> Unit, actions: @Composable ColumnScope.() -> Unit) {
+fun AppDialog(onDismiss: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit,
+              actions: @Composable RowScope.() -> Unit) {
     val cs = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
-        val a by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.62f, stiffness = 380f), label = "dlg")
-        val shape = RoundedCornerShape(28.dp)
-        Box(Modifier.fillMaxWidth().padding(horizontal = 28.dp), Alignment.Center) {
-            Column(Modifier.widthIn(max = 420.dp).fillMaxWidth()
-                .graphicsLayer { val s = 0.88f + 0.12f * a; scaleX = s; scaleY = s; alpha = a.coerceIn(0f, 1f) }
-                .shadow(24.dp, shape, ambientColor = tint, spotColor = tint)
-                .clip(shape).background(cs.surface).border(1.dp, tint.copy(alpha = .35f), shape)
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(60.dp).clip(CircleShape).background(tint.copy(alpha = .16f))
-                    .border(1.dp, tint.copy(alpha = .4f), CircleShape), Alignment.Center) {
-                    Icon(icon, null, tint = tint, modifier = Modifier.size(30.dp))
-                }
-                Spacer(Modifier.height(14.dp))
-                Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = cs.onSurface, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(14.dp))
-                content()
-                Spacer(Modifier.height(16.dp))
-                actions()
+        val a by animateFloatAsState(if (shown) 1f else 0f, tween(160), label = "dlg")
+        Box(Modifier.fillMaxWidth().padding(horizontal = 36.dp), Alignment.Center) {
+            Column(Modifier.widthIn(max = 330.dp).fillMaxWidth()
+                .graphicsLayer { val s = .94f + .06f * a; scaleX = s; scaleY = s; alpha = a }
+                .clip(RoundedCornerShape(20.dp)).background(cs.surface)
+                .padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 6.dp)) {
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                Spacer(Modifier.height(8.dp))
+                Column(Modifier.fillMaxWidth().padding(end = 8.dp)) { content() }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) { actions() }
             }
         }
     }
 }
 
 @Composable
-fun DialogButton(text: String, tint: Color, filled: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
-    val fg = if (filled) (if (tint.luminance() > 0.5f) Color.Black else Color.White) else tint
-    Box(modifier.height(46.dp).clip(shape)
-        .background(if (filled) tint else tint.copy(alpha = .12f))
-        .clickable(onClick = onClick), Alignment.Center) {
-        Text(text, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+fun DialogAction(text: String, tint: Color = MaterialTheme.colorScheme.primary, bold: Boolean = false, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text(text, color = tint, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium)
     }
 }
 
 @Composable
-private fun InfoRow(icon: ImageVector, label: String, value: String, tint: Color) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .14f)), Alignment.Center) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .6f))
-            Text(value, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+private fun InfoRow(label: String, value: String) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, fontSize = 13.sp, color = cs.onSurface.copy(alpha = .55f), modifier = Modifier.width(78.dp))
+        Text(value, fontSize = 13.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 fun InfoDialog(m: Media, onDismiss: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
     val ext = m.name.substringAfterLast('.', "").uppercase().ifEmpty { m.mime.substringAfter('/').uppercase() }
-    val res = if (m.w > 0 && m.h > 0) "${m.w} × ${m.h} px" +
+    val res = if (m.w > 0 && m.h > 0) "${m.w} × ${m.h}" +
         (if (!m.video) " (%.1f MP)".format(m.w.toDouble() * m.h / 1_000_000.0) else "") else "-"
-    val date = SimpleDateFormat("d MMMM yyyy, HH:mm", if (Lang.en) Locale.ENGLISH else Locale("id", "ID")).format(Date(m.date))
-    AppDialog(onDismiss, Icons.Rounded.Info, cs.primary,
-        if (m.video) tr("Detail video", "Video details") else tr("Detail foto", "Photo details"),
+    val date = SimpleDateFormat("d MMM yyyy, HH:mm", if (Lang.en) Locale.ENGLISH else Locale("id", "ID")).format(Date(m.date))
+    AppDialog(onDismiss, "Info",
         content = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                InfoRow(Icons.Rounded.Description, tr("Nama", "Name"), m.name, cs.primary)
-                InfoRow(Icons.Rounded.Tag, tr("Format", "Format"), ext + (if (m.mime.isNotEmpty()) " (${m.mime})" else ""), cs.primary)
-                InfoRow(Icons.Rounded.AspectRatio, tr("Resolusi", "Resolution"), res, cs.primary)
-                InfoRow(Icons.Rounded.Storage, tr("Ukuran", "Size"), fmtSize(m.size), cs.primary)
-                if (m.video && m.dur > 0) InfoRow(Icons.Rounded.Timer, tr("Durasi", "Duration"), fmtDur(m.dur), cs.primary)
-                InfoRow(Icons.Rounded.Folder, "Album", m.album, cs.primary)
-                InfoRow(Icons.Rounded.CalendarToday, tr("Tanggal", "Date"), date, cs.primary)
+            Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                InfoRow(tr("Nama", "Name"), m.name)
+                InfoRow("Format", ext)
+                InfoRow(tr("Resolusi", "Resolution"), res)
+                InfoRow(tr("Ukuran", "Size"), fmtSize(m.size))
+                if (m.video && m.dur > 0) InfoRow(tr("Durasi", "Duration"), fmtDur(m.dur))
+                InfoRow("Album", m.album)
+                InfoRow(tr("Tanggal", "Date"), date)
             }
         },
-        actions = { DialogButton(text = tr("Tutup", "Close"), tint = cs.primary, filled = true, onClick = onDismiss) })
+        actions = { DialogAction(tr("Tutup", "Close"), bold = true, onClick = onDismiss) })
 }
 
 @Composable
 fun MoveDialog(albums: List<String>, pal: Pal, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     var newName by remember { mutableStateOf("") }
     val clean = cleanAlbumName(newName)
-    AppDialog(onDismiss, Icons.Rounded.PhotoLibrary, pal.accent, tr("Pindahkan ke album", "Move to album"),
+    AppDialog(onDismiss, tr("Pindahkan ke album", "Move to album"),
         content = {
-            OutlinedTextField(newName, { newName = it }, singleLine = true, shape = RoundedCornerShape(16.dp),
+            OutlinedTextField(newName, { newName = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text(tr("Album baru", "New album")) },
+                placeholder = { Text(tr("Album baru", "New album")) },
                 trailingIcon = {
                     if (clean.isNotEmpty()) IconButton(onClick = { onPick(clean) }) {
                         Icon(Icons.Rounded.Check, tr("Buat & pindahkan", "Create & move"), tint = pal.accent)
                     }
                 })
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Spacer(Modifier.height(4.dp))
+            Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
                 albums.forEach { a ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pal.accent.copy(alpha = .09f))
-                        .clickable { onPick(a) }.padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onPick(a) }
+                        .padding(horizontal = 6.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Folder, null, tint = pal.accent, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(12.dp))
-                        Text(a, color = pal.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Icon(Icons.Rounded.KeyboardArrowRight, null, tint = pal.text.copy(alpha = .5f))
+                        Text(a, color = pal.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         },
-        actions = { DialogButton(text = tr("Batal", "Cancel"), tint = MaterialTheme.colorScheme.onSurface, filled = false, onClick = onDismiss) })
+        actions = { DialogAction(tr("Batal", "Cancel"), MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), onClick = onDismiss) })
 }
 
 @Composable
 fun RenameDialog(m: Media, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var name by remember { mutableStateOf(m.name.substringBeforeLast('.')) }
-    val cs = MaterialTheme.colorScheme
-    AppDialog(onDismiss, Icons.Rounded.Edit, cs.primary, tr("Ubah nama", "Rename"),
+    AppDialog(onDismiss, tr("Ubah nama", "Rename"),
         content = {
-            OutlinedTextField(name, { name = it }, singleLine = true, shape = RoundedCornerShape(16.dp),
+            OutlinedTextField(name, { name = it }, singleLine = true, shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth())
         },
         actions = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DialogButton(text = tr("Batal", "Cancel"), tint = cs.onSurface, filled = false,
-                    modifier = Modifier.weight(1f), onClick = onDismiss)
-                DialogButton(text = tr("Simpan", "Save"), tint = cs.primary, filled = true,
-                    modifier = Modifier.weight(1f), onClick = { onConfirm(name) })
-            }
+            DialogAction(tr("Batal", "Cancel"), MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), onClick = onDismiss)
+            DialogAction(tr("Simpan", "Save"), bold = true, onClick = { onConfirm(name) })
         })
 }
 

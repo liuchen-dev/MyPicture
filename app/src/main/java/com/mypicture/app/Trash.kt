@@ -49,31 +49,28 @@ fun launchRemoval(ctx: Context, launcher: ActivityResultLauncher<IntentSenderReq
 
 @Composable
 fun DeleteDialog(count: Int, onDismiss: () -> Unit, onTrash: () -> Unit, onDelete: () -> Unit) {
-    AppDialog(onDismiss, Icons.Rounded.Delete, DANGER, tr("Hapus $count item?", "Delete $count item(s)?"),
+    val cs = MaterialTheme.colorScheme
+    AppDialog(onDismiss, tr("Hapus $count item?", "Delete $count item(s)?"),
         content = {
             Choice(Icons.Rounded.Delete, tr("Pindahkan ke tempat sampah", "Move to trash"),
-                tr("Masih bisa dipulihkan", "Can be restored"), MaterialTheme.colorScheme.primary, onTrash)
-            Spacer(Modifier.height(10.dp))
+                tr("Masih bisa dipulihkan", "Can be restored"), cs.onSurface, cs.primary, onTrash)
             Choice(Icons.Rounded.DeleteForever, tr("Hapus permanen", "Delete permanently"),
-                tr("Tidak bisa dikembalikan", "Can't be undone"), DANGER, onDelete)
+                tr("Tidak bisa dikembalikan", "Can't be undone"), DANGER, DANGER, onDelete)
         },
-        actions = { DialogButton(text = tr("Batal", "Cancel"), tint = MaterialTheme.colorScheme.onSurface, filled = false, onClick = onDismiss) })
+        actions = { DialogAction(tr("Batal", "Cancel"), cs.onSurface.copy(alpha = .7f), onClick = onDismiss) })
 }
 
 @Composable
-private fun Choice(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, tint: Color,
-                   onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(tint.copy(alpha = .10f))
-        .border(1.dp, tint.copy(alpha = .35f), shape)
-        .clickable(onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = tint)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(sub, fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = .65f))
+private fun Choice(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String,
+                   titleColor: Color, iconTint: Color, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
+        .padding(horizontal = 6.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = iconTint, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = titleColor)
+            Text(sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = .55f))
         }
-        Icon(Icons.Rounded.KeyboardArrowRight, null, tint = tint.copy(alpha = .7f))
     }
 }
 

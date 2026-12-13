@@ -458,7 +458,7 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)
             .navigationBarsPadding()) {
             DropdownSetting(tr("Tema", "Theme"), THEMES.map { tr(it.nameId, it.nameEn) },
-                THEMES.map { it.pal.accent }, themeIdx, pal, onTheme)
+                THEMES.map { it.swatch }, themeIdx, pal, onTheme)
             DropdownSetting(tr("Bahasa", "Language"), listOf("Bahasa Indonesia", "English"), null,
                 if (Lang.en) 1 else 0, pal) { onLang(it == 1) }
             DropdownSetting(tr("Efek latar", "Background effect"),
@@ -467,9 +467,7 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
                 color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             Spacer(Modifier.height(18.dp))
             TrashRow(pal, onTrash)
-            Spacer(Modifier.height(32.dp))
-            Text("MyPicture 1.4", color = pal.text.copy(alpha = .4f), fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.CenterHorizontally))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
@@ -486,7 +484,7 @@ fun DropdownSetting(title: String, options: List<String>, dots: List<Color>?, se
                 .clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 if (dots != null) {
-                    Box(Modifier.size(18.dp).clip(CircleShape).background(dots[selected]))
+                    Box(Modifier.size(18.dp).clip(CircleShape).background(dots[selected]).border(1.dp, pal.text.copy(alpha = .35f), CircleShape))
                     Spacer(Modifier.width(12.dp))
                 }
                 Text(options[selected], color = pal.text, modifier = Modifier.weight(1f))
@@ -495,7 +493,7 @@ fun DropdownSetting(title: String, options: List<String>, dots: List<Color>?, se
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 options.forEachIndexed { i, o ->
                     val lead: (@Composable () -> Unit)? = if (dots != null) {
-                        { Box(Modifier.size(16.dp).clip(CircleShape).background(dots[i])) }
+                        { Box(Modifier.size(16.dp).clip(CircleShape).background(dots[i]).border(1.dp, Color.Gray.copy(alpha = .6f), CircleShape)) }
                     } else null
                     val trail: (@Composable () -> Unit)? = if (i == selected) {
                         { Icon(Icons.Rounded.Check, null) }
