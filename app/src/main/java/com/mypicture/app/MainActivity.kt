@@ -238,12 +238,13 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
         if (it.resultCode == Activity.RESULT_OK) onTrashed()
     }
     var confirmDelete by remember { mutableStateOf(false) }
+    var playingVideo by remember { mutableStateOf<Media?>(null) }
     BackHandler(onBack = onClose)
     val cur = list[pager.currentPage.coerceIn(0, list.lastIndex)]
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         var zoomed by remember { mutableStateOf(false) }
         HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { list[it].id }) { p ->
-            Zoomable(list[p]) { z -> if (p == pager.currentPage) zoomed = z }
+            Zoomable(list[p], onPlay = { playingVideo = it }) { z -> if (p == pager.currentPage) zoomed = z }
         }
         IconButton(onClick = onClose, Modifier.statusBarsPadding().padding(4.dp)) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Kembali","Back"), tint = Color.White)
@@ -260,6 +261,7 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
             IconButton(onClick = { info = true }) { Icon(Icons.Rounded.Info, "Info", tint = Color.White) }
             IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, tr("Hapus","Delete"), tint = Color.White) }
         }
+        playingVideo?.let { VideoPlayer(it) { playingVideo = null } }
     }
     if (confirmDelete) DeleteDialog(1, onDismiss = { confirmDelete = false },
         onTrash = { confirmDelete = false; launchRemoval(ctx, trashLauncher, listOf(cur), permanent = false) },
@@ -268,7 +270,7 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
 }
 
 @Composable
-fun Zoomable(m: Media, onZoom: (Boolean) -> Unit = {}) {
+fun Zoomable(m: Media, onPlay: (Media) -> Unit = {}, onZoom: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var scale by remember { mutableFloatStateOf(1f) }
@@ -324,9 +326,7 @@ fun Zoomable(m: Media, onZoom: (Boolean) -> Unit = {}) {
         }
         .pointerInput(m.id) {
             detectTapGestures(
-                onTap = { if (m.video) runCatching {
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(m.uri, "video/*")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } },
+                onTap = { if (m.video) onPlay(m) },
                 onDoubleTap = { tap ->
                     if (scale > 1.01f) glide(1f, Offset.Zero)
                     else {
