@@ -1,5 +1,8 @@
 package com.mypicture.app
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,7 +26,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -200,5 +205,34 @@ private fun NavItem(off: ImageVector, on: ImageVector, label: String, sel: Boole
             Spacer(Modifier.width(8.dp))
             Text(label, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
+    }
+}
+
+/** Menahan sentuhan supaya tidak tembus ke layar di belakangnya. */
+fun Modifier.blockTouches(): Modifier = composed {
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+}
+
+/** Layar saat izin foto belum diberikan; ada jalan pintas ke pengaturan kalau izin sudah ditolak permanen. */
+@Composable
+fun PermissionNeeded(pal: Pal, onGrant: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Icon(Icons.Rounded.Lock, null, tint = pal.accent.copy(alpha = .8f), modifier = Modifier.size(56.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(tr("Izin akses foto diperlukan.", "Photo access is required."),
+            color = pal.text.copy(alpha = .8f), textAlign = TextAlign.Center)
+        Spacer(Modifier.height(16.dp))
+        Button(onClick = onGrant) { Text(tr("Beri izin", "Grant permission")) }
+        TextButton(onClick = {
+            runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", ctx.packageName, null)))
+            }
+        }) { Text(tr("Buka pengaturan aplikasi", "Open app settings"), color = pal.accent) }
+        Spacer(Modifier.height(4.dp))
+        Text(tr("Kalau tombol di atas tidak memunculkan dialog, izinkan lewat pengaturan aplikasi.",
+            "If the button shows no dialog, allow it in app settings."),
+            color = pal.text.copy(alpha = .5f), fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }

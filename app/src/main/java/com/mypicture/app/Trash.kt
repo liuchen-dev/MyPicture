@@ -142,10 +142,10 @@ fun TrashScreen(pal: Pal, reload: Int, onChanged: () -> Unit, onBack: () -> Unit
                 Button(onClick = {
                     val pi = MediaStore.createTrashRequest(ctx.contentResolver, chosen.map { it.uri }, false)
                     launcher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                }, modifier = Modifier.weight(1f)) { Text(tr("Pulihkan", "Restore")) }
+                }, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) { Text(tr("Pulihkan", "Restore")) }
                 Button(onClick = { launchRemoval(ctx, launcher, chosen, permanent = true) },
                     colors = ButtonDefaults.buttonColors(containerColor = DANGER, contentColor = Color.Black),
-                    modifier = Modifier.weight(1f)) { Text(tr("Hapus permanen", "Delete forever")) }
+                    shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) { Text(tr("Hapus permanen", "Delete forever")) }
             }
         }
     }

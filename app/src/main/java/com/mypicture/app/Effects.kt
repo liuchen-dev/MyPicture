@@ -183,8 +183,8 @@ private fun DrawScope.leaf(p: Particle) {
  * tapi posisi jari ([touch]) dipakai agar partikel bereaksi.
  */
 @Composable
-fun EffectLayer(fx: Fx, pal: Pal, touch: State<Offset?>) {
-    if (fx == Fx.NONE) return
+fun EffectLayer(fx: Fx, pal: Pal, touch: State<Offset?>, active: Boolean = true) {
+    if (fx == Fx.NONE || !active) return
     var size by remember { mutableStateOf(IntSize.Zero) }
     var tick by remember { mutableLongStateOf(0L) }
     val parts = remember(fx, size) {
@@ -200,6 +200,8 @@ fun EffectLayer(fx: Fx, pal: Pal, touch: State<Offset?>) {
         var last = 0L
         while (true) {
             withFrameNanos { now ->
+                // batasi sekitar 60 fps (di layar 90/120 Hz) supaya hemat baterai
+                if (last != 0L && now - last < 15_000_000L) return@withFrameNanos
                 val dt = if (last == 0L) 0.016f else ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
                 last = now
                 step(fx, parts, dt, now / 1_000_000_000f, size.width.toFloat(), size.height.toFloat(), touch.value)

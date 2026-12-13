@@ -27,7 +27,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import androidx.compose.ui.graphics.toArgb
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -116,8 +118,17 @@ fun Modifier.pressScale(onLong: (() -> Unit)? = null, onClick: () -> Unit): Modi
 
 val LocalLoader = staticCompositionLocalOf<ImageLoader> { error("no loader") }
 private val idLocale get() = if (Lang.en) Locale.ENGLISH else Locale("id", "ID")
-fun dayLabel(ms: Long): String = SimpleDateFormat("d MMMM yyyy", idLocale).format(Date(ms))
-fun isoDay(ms: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
+private val fmtLock = Any()
+private var dayFmt: Pair<Boolean, SimpleDateFormat>? = null
+private val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+fun dayLabel(ms: Long): String = synchronized(fmtLock) {
+    val en = Lang.en
+    val cached = dayFmt
+    val f = if (cached != null && cached.first == en) cached.second
+    else SimpleDateFormat("d MMMM yyyy", idLocale).also { dayFmt = en to it }
+    f.format(Date(ms))
+}
+fun isoDay(ms: Long): String = synchronized(fmtLock) { isoFmt.format(Date(ms)) }
 
 fun loadMedia(c: Context, trashedOnly: Boolean = false): List<Media> {
     val out = mutableListOf<Media>()
@@ -166,22 +177,6 @@ fun fmtSize(b: Long): String = when {
 
 fun fmtDur(ms: Long): String { val t = ms / 1000; return "%d:%02d".format(t / 60, t % 60) }
 
-fun infoText(m: Media): String {
-    val ext = m.name.substringAfterLast('.', "").uppercase().ifEmpty { m.mime.substringAfter('/').uppercase() }
-    val res = if (m.w > 0 && m.h > 0) "${m.w} × ${m.h} px" +
-        (if (!m.video) " (%.1f MP)".format(m.w.toDouble() * m.h / 1_000_000.0) else "") else "-"
-    val sb = StringBuilder()
-    sb.append(tr("Nama","Name") + ": ${m.name}\n")
-    sb.append(tr("Jenis","Type") + ": ${if (m.video) "Video" else tr("Foto","Photo")}\n")
-    sb.append(tr("Format","Format") + ": $ext" + (if (m.mime.isNotEmpty()) " (${m.mime})" else "") + "\n")
-    sb.append(tr("Resolusi","Resolution") + ": $res\n")
-    sb.append(tr("Ukuran","Size") + ": ${fmtSize(m.size)}\n")
-    if (m.video && m.dur > 0) sb.append(tr("Durasi","Duration") + ": ${fmtDur(m.dur)}\n")
-    sb.append("Album: ${m.album}\n")
-    sb.append(tr("Tanggal","Date") + ": " + SimpleDateFormat("d MMMM yyyy, HH:mm", idLocale).format(Date(m.date)))
-    return sb.toString()
-}
-
 fun buildMatrix(b: Float, c: Float, s: Float, f: Int): FloatArray {
     val m = AColorMatrix().apply { setSaturation(s) }
     val t = 127.5f * (1 - c) + b * 255f
@@ -217,6 +212,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val sp = getSharedPreferences("mypicture", 0)
+        // warna latar jendela mengikuti tema pilihan, supaya tidak berkedip gelap saat dibuka
+        window.setBackgroundDrawable(ColorDrawable(THEMES[sp.getInt("theme", 0).coerceIn(0, THEMES.lastIndex)].pal.bg.toArgb()))
         Lang.en = if (sp.contains("lang")) sp.getInt("lang", 0) == 1
         else Locale.getDefault().language !in listOf("in", "id")
         if (savedInstanceState == null) incoming.value = intent
@@ -340,10 +337,14 @@ fun Zoomable(m: Media, onPlay: (Media) -> Unit = {}, onZoom: (Boolean) -> Unit =
                 })
         }
     ) {
-        AsyncImage(ImageRequest.Builder(ctx).data(m.uri).build(), m.name, imageLoader = LocalLoader.current,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale,
-                translationX = off.x, translationY = off.y))
+        Box(Modifier.fillMaxSize().graphicsLayer(scaleX = scale, scaleY = scale,
+            translationX = off.x, translationY = off.y)) {
+            AsyncImage(ImageRequest.Builder(ctx).data(m.uri).build(), m.name, imageLoader = LocalLoader.current,
+                contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            // saat diperbesar, muat versi yang lebih tajam di atasnya (tanpa berkedip)
+            if (zoomedNow && !m.video) AsyncImage(ImageRequest.Builder(ctx).data(m.uri).size(3072).build(), null,
+                imageLoader = LocalLoader.current, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
         if (m.video) Icon(Icons.Rounded.PlayCircle, null, tint = Color.White,
             modifier = Modifier.align(Alignment.Center).size(64.dp))
     }

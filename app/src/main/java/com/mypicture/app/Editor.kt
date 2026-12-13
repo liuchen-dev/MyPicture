@@ -210,6 +210,7 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
     var ratioIdx by remember { mutableIntStateOf(0) }
     var ratio by remember { mutableFloatStateOf(0f) }
     var customOpen by remember { mutableStateOf(false) }
+    var discardOpen by remember { mutableStateOf(false) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     val cur = hist.getOrNull(idx)
     val shown = draft ?: cur
@@ -217,7 +218,8 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
     val ratioNames = listOf(tr("Bebas", "Free"), tr("Asli", "Original"), "1:1", "4:3", "3:4", "16:9", "9:16", tr("Kustom", "Custom"))
     val fixed = listOf(1f, 4f / 3f, 3f / 4f, 16f / 9f, 9f / 16f)
 
-    BackHandler { if (tool != Tool.NONE) tool = Tool.NONE else onClose() }
+    fun requestClose() { if (idx > 0 || draft != null) discardOpen = true else onClose() }
+    BackHandler { if (tool != Tool.NONE) tool = Tool.NONE else requestClose() }
 
     LaunchedEffect(m.id) {
         val r = withContext(Dispatchers.IO) {
@@ -242,14 +244,16 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
     fun push(s: Snap) {
         while (hist.size > idx + 1) hist.removeAt(hist.lastIndex)
         hist.add(s)
-        if (hist.size > 8) hist.removeAt(0)
+        if (hist.size > 5) hist.removeAt(0)
         idx = hist.lastIndex
         draft = null
     }
     fun transform(op: Matrix.() -> Unit) {
         val s = cur ?: return
-        val nb = Bitmap.createBitmap(s.bmp, 0, 0, s.bmp.width, s.bmp.height, Matrix().apply(op), true)
-        push(s.copy(bmp = nb))
+        runCatching {
+            val nb = Bitmap.createBitmap(s.bmp, 0, 0, s.bmp.width, s.bmp.height, Matrix().apply(op), true)
+            push(s.copy(bmp = nb))
+        }.onFailure { Toast.makeText(ctx, tr("Memori tidak cukup", "Not enough memory"), Toast.LENGTH_SHORT).show() }
     }
     fun setRatio(i: Int, r: Float) {
         ratioIdx = i
@@ -273,7 +277,8 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
         val t = crop.top.roundToInt().coerceIn(0, b.height - 1)
         val w = crop.width.roundToInt().coerceIn(1, b.width - l)
         val h = crop.height.roundToInt().coerceIn(1, b.height - t)
-        push(s.copy(bmp = Bitmap.createBitmap(b, l, t, w, h)))
+        runCatching { push(s.copy(bmp = Bitmap.createBitmap(b, l, t, w, h))) }
+            .onFailure { Toast.makeText(ctx, tr("Memori tidak cukup", "Not enough memory"), Toast.LENGTH_SHORT).show() }
         tool = Tool.NONE
     }
     fun save() {
@@ -310,9 +315,9 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(pal.bg).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(pal.bg).blockTouches().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, tr("Tutup", "Close"), tint = pal.text) }
+            IconButton(onClick = { requestClose() }) { Icon(Icons.Rounded.Close, tr("Tutup", "Close"), tint = pal.text) }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { draft = null; if (idx > 0) idx-- }, enabled = idx > 0) {
                 Icon(Icons.AutoMirrored.Rounded.Undo, "Undo", tint = pal.text.copy(alpha = if (idx > 0) 1f else .3f))
@@ -366,20 +371,22 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
             }
             Tool.ADJUST -> Column(Modifier.padding(horizontal = 16.dp)) {
                 val s = shown
+                val sliderCol = SliderDefaults.colors(thumbColor = pal.accent, activeTrackColor = pal.accent,
+                    inactiveTrackColor = pal.text.copy(alpha = .2f))
                 if (s != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Terang", "Brightness"), color = pal.text, fontSize = 12.sp, modifier = Modifier.width(70.dp))
-                        Slider(s.b, { draft = (draft ?: cur)?.copy(b = it) }, valueRange = -0.4f..0.4f,
+                        Slider(s.b, { draft = (draft ?: cur)?.copy(b = it) }, valueRange = -0.4f..0.4f, colors = sliderCol,
                             onValueChangeFinished = { draft?.let { push(it) } })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Kontras", "Contrast"), color = pal.text, fontSize = 12.sp, modifier = Modifier.width(70.dp))
-                        Slider(s.c, { draft = (draft ?: cur)?.copy(c = it) }, valueRange = 0.6f..1.5f,
+                        Slider(s.c, { draft = (draft ?: cur)?.copy(c = it) }, valueRange = 0.6f..1.5f, colors = sliderCol,
                             onValueChangeFinished = { draft?.let { push(it) } })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(tr("Warna", "Color"), color = pal.text, fontSize = 12.sp, modifier = Modifier.width(70.dp))
-                        Slider(s.s, { draft = (draft ?: cur)?.copy(s = it) }, valueRange = 0f..2f,
+                        Slider(s.s, { draft = (draft ?: cur)?.copy(s = it) }, valueRange = 0f..2f, colors = sliderCol,
                             onValueChangeFinished = { draft?.let { push(it) } })
                     }
                 }
@@ -398,29 +405,40 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
         }
     }
 
+    if (discardOpen) AppDialog({ discardOpen = false }, tr("Buang perubahan?", "Discard changes?"),
+        content = {
+            Text(tr("Perubahan yang belum disimpan akan hilang.", "Unsaved changes will be lost."),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), fontSize = 14.sp)
+        },
+        actions = {
+            DialogAction(tr("Lanjut mengedit", "Keep editing"), MaterialTheme.colorScheme.onSurface.copy(alpha = .7f)) { discardOpen = false }
+            DialogAction(tr("Buang", "Discard"), Color(0xFFFF6B6B), bold = true) { discardOpen = false; onClose() }
+        })
+
     if (customOpen) {
         var cw by remember { mutableStateOf("5") }
         var ch by remember { mutableStateOf("7") }
-        AlertDialog(onDismissRequest = { customOpen = false },
-            title = { Text(tr("Rasio kustom", "Custom ratio")) },
-            text = {
+        AppDialog({ customOpen = false }, tr("Rasio kustom", "Custom ratio"),
+            content = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(cw, { cw = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         label = { Text(tr("Lebar", "Width")) }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     Text(":", fontWeight = FontWeight.Bold)
                     OutlinedTextField(ch, { ch = it.filter { c -> c.isDigit() || c == '.' } }, singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         label = { Text(tr("Tinggi", "Height")) }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
+            actions = {
+                DialogAction(tr("Batal", "Cancel"), MaterialTheme.colorScheme.onSurface.copy(alpha = .7f)) { customOpen = false }
+                DialogAction("OK", bold = true) {
                     val a = cw.toFloatOrNull()
                     val b = ch.toFloatOrNull()
                     if (a != null && b != null && a > 0f && b > 0f) { setRatio(7, a / b); customOpen = false }
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { customOpen = false }) { Text(tr("Batal", "Cancel")) } })
+                }
+            })
     }
 }

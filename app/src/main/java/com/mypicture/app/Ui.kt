@@ -173,11 +173,12 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val loader = remember { ImageLoader.Builder(ctx).components { add(VideoFrameDecoder.Factory()) }.crossfade(true).build() }
 
     val q = query.trim().lowercase()
-    val filtered = remember(items, q, Lang.en) {
-        if (q.isEmpty()) items else items.filter {
-            it.name.lowercase().contains(q) || it.album.lowercase().contains(q) ||
-                dayLabel(it.date).lowercase().contains(q) || isoDay(it.date).contains(q)
-        }
+    // teks pencarian per item dihitung sekali (bukan di tiap ketikan) supaya tidak lag di galeri besar
+    val keys = remember(items, Lang.en) {
+        items.map { (it.name + "\n" + it.album + "\n" + dayLabel(it.date) + "\n" + isoDay(it.date)).lowercase() }
+    }
+    val filtered = remember(items, keys, q) {
+        if (q.isEmpty()) items else items.filterIndexed { i, _ -> keys[i].contains(q) }
     }
     val albumItems = remember(filtered, album) { if (album == null) emptyList() else filtered.filter { it.album == album } }
     val visibleList = if (pager.currentPage == 1 && album != null) albumItems else filtered
@@ -242,9 +243,7 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                         onSettings = { settings = true })
                     HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), userScrollEnabled = !selecting) { page ->
                         when {
-                            !granted -> Center(Icons.Rounded.Lock,
-                                tr("Izin akses foto diperlukan.\nKetuk untuk memberi izin.",
-                                    "Photo access is required.\nTap to grant permission."), pal) { permLauncher.launch(perms) }
+                            !granted -> PermissionNeeded(pal) { permLauncher.launch(perms) }
                             filtered.isEmpty() -> Center(Icons.Rounded.PhotoLibrary,
                                 tr("Tidak ada foto atau video.", "No photos or videos."), pal) {}
                             page == 0 -> PhotoGrid(filtered, pal, NAV_SPACE, selected, { toggle(it) }) { viewer = filtered to it }
@@ -285,7 +284,7 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                     exit = slideOutHorizontally { it } + fadeOut()) {
                     TrashScreen(pal, reload, onChanged = { reload++ }, onBack = { trashOpen = false })
                 }
-                EffectLayer(fx, pal, touch)
+                EffectLayer(fx, pal, touch, active = viewer == null && ext == null && editing == null && !settings && !trashOpen)
                 AnimatedVisibility(viewer != null,
                     enter = fadeIn() + scaleIn(initialScale = 0.92f),
                     exit = fadeOut() + scaleOut(targetScale = 0.92f)) {
@@ -448,7 +447,7 @@ fun AlbumGrid(list: List<Media>, pal: Pal, bottom: Dp, onOpen: (String) -> Unit)
 fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx: (Fx) -> Unit,
                    onLang: (Boolean) -> Unit, onTrash: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    Column(Modifier.fillMaxSize().background(pal.bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(pal.bg).blockTouches().statusBarsPadding()) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Kembali", "Back"), tint = pal.text)

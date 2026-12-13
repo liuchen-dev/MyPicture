@@ -99,14 +99,20 @@ fun VideoPlayer(m: Media, onClose: () -> Unit) {
         view.keepScreenOn = playing
         onDispose { view.keepScreenOn = false }
     }
-    // jeda otomatis kalau aplikasi ke latar belakang
-    DisposableEffect(vv) {
+    // jeda otomatis kalau aplikasi ke latar belakang; hentikan pemutar hanya saat pemutar ditutup
+    DisposableEffect(Unit) {
         val lc = (activity as? ComponentActivity)?.lifecycle
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_PAUSE) { vv?.pause(); playing = false }
         }
         lc?.addObserver(obs)
         onDispose { lc?.removeObserver(obs); vv?.stopPlayback() }
+    }
+    // pengaman: kalau 4 detik belum siap (kadang terjadi di pembukaan pertama), muat ulang sekali
+    LaunchedEffect(vv) {
+        val v = vv ?: return@LaunchedEffect
+        delay(4000)
+        if (!ready && !failed) v.setVideoURI(m.uri)
     }
     LaunchedEffect(vv, ready) {
         while (true) {
