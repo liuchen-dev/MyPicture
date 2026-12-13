@@ -97,7 +97,12 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { ctx.getSharedPreferences("mypicture", 0) }
     var themeIdx by remember { mutableIntStateOf(prefs.getInt("theme", 0).coerceIn(0, THEMES.lastIndex)) }
-    var fx by remember { mutableStateOf(runCatching { Fx.valueOf(prefs.getString("fx", "STARS")!!) }.getOrDefault(Fx.STARS)) }
+    // bawaan: tanpa efek. lastFx = efek terakhir yang dipilih, dipakai saat tombol efek dinyalakan lagi.
+    var fx by remember { mutableStateOf(runCatching { Fx.valueOf(prefs.getString("fx", "NONE")!!) }.getOrDefault(Fx.NONE)) }
+    var lastFx by remember {
+        mutableStateOf(runCatching { Fx.valueOf(prefs.getString("fx_last", "STARS")!!) }.getOrDefault(Fx.STARS)
+            .let { if (it == Fx.NONE) Fx.STARS else it })
+    }
     val pal = THEMES[themeIdx].pal
 
     val view = LocalView.current
@@ -274,7 +279,15 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                     exit = slideOutHorizontally { it } + fadeOut()) {
                     SettingsScreen(pal, themeIdx,
                         onTheme = { themeIdx = it; prefs.edit().putInt("theme", it).apply() },
-                        fx = fx, onFx = { fx = it; prefs.edit().putString("fx", it.name).apply() },
+                        fx = fx,
+                        onFx = {
+                            fx = it; prefs.edit().putString("fx", it.name).apply()
+                            if (it != Fx.NONE) { lastFx = it; prefs.edit().putString("fx_last", it.name).apply() }
+                        },
+                        onFxToggle = { on ->
+                            val n = if (on) lastFx else Fx.NONE
+                            fx = n; prefs.edit().putString("fx", n.name).apply()
+                        },
                         onLang = { Lang.en = it; prefs.edit().putInt("lang", if (it) 1 else 0).apply() },
                         onTrash = { trashOpen = true },
                         onBack = { settings = false })
@@ -444,7 +457,7 @@ fun AlbumGrid(list: List<Media>, pal: Pal, bottom: Dp, onOpen: (String) -> Unit)
 }
 
 @Composable
-fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx: (Fx) -> Unit,
+fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx: (Fx) -> Unit, onFxToggle: (Boolean) -> Unit,
                    onLang: (Boolean) -> Unit, onTrash: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(pal.bg).blockTouches().statusBarsPadding()) {
@@ -461,7 +474,16 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
             DropdownSetting(tr("Bahasa", "Language"), listOf("Bahasa Indonesia", "English"), null,
                 if (Lang.en) 1 else 0, pal) { onLang(it == 1) }
             DropdownSetting(tr("Efek latar", "Background effect"),
-                Fx.values().map { it.icon + "  " + tr(it.id, it.en) }, null, fx.ordinal, pal) { onFx(Fx.values()[it]) }
+                Fx.values().map { it.icon + "  " + tr(it.id, it.en) }, null, fx.ordinal, pal,
+                trailing = {
+                    Switch(checked = fx != Fx.NONE, onCheckedChange = onFxToggle,
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = pal.accent,
+                            checkedThumbColor = if (pal.dark) Color.Black else Color.White,
+                            uncheckedTrackColor = pal.surface,
+                            uncheckedBorderColor = pal.text.copy(alpha = .4f),
+                            uncheckedThumbColor = pal.text.copy(alpha = .6f)))
+                }) { onFx(Fx.values()[it]) }
             Text(tr("Sentuh layar untuk berinteraksi dengan efeknya.", "Touch the screen to interact with the effect."),
                 color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             Spacer(Modifier.height(18.dp))
@@ -473,11 +495,15 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
 
 @Composable
 fun DropdownSetting(title: String, options: List<String>, dots: List<Color>?, selected: Int, pal: Pal,
-                    onPick: (Int) -> Unit) {
+                    trailing: (@Composable () -> Unit)? = null, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.padding(bottom = 18.dp)) {
-        Text(title, color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-            modifier = Modifier.padding(bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(bottom = if (trailing == null) 8.dp else 2.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(title, color = pal.accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                modifier = Modifier.weight(1f))
+            trailing?.invoke()
+        }
         Box {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pal.surface)
                 .clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),

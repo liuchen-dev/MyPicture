@@ -19,8 +19,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Photo as PhotoOutlined
-import androidx.compose.material.icons.outlined.PhotoLibrary as PhotoLibraryOutlined
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,7 +33,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -184,8 +186,8 @@ fun FloatingNav(page: Int, pal: Pal, modifier: Modifier, onSelect: (Int) -> Unit
         .clip(shape).background(pal.surface.copy(alpha = .94f))
         .border(1.dp, pal.accent.copy(alpha = .25f), shape).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        NavItem(Icons.Outlined.PhotoOutlined, Icons.Rounded.Photo, tr("Foto", "Photos"), page == 0, pal) { onSelect(0) }
-        NavItem(Icons.Outlined.PhotoLibraryOutlined, Icons.Rounded.PhotoLibrary, "Album", page == 1, pal) { onSelect(1) }
+        NavItem(IconPhotoOff, IconPhotoOn, tr("Foto", "Photos"), page == 0, pal) { onSelect(0) }
+        NavItem(IconAlbumOff, IconAlbumOn, "Album", page == 1, pal) { onSelect(1) }
     }
 }
 
@@ -236,3 +238,25 @@ fun PermissionNeeded(pal: Pal, onGrant: () -> Unit) {
             color = pal.text.copy(alpha = .5f), fontSize = 12.sp, textAlign = TextAlign.Center)
     }
 }
+
+// ---- Ikon menu bawah buatan sendiri: bingkai foto (Foto) dan tumpukan bingkai (Album) ----
+private const val PHOTO_FRAME = "M7 4H17a4 4 0 0 1 4 4V16a4 4 0 0 1 -4 4H7a4 4 0 0 1 -4 -4V8a4 4 0 0 1 4 -4Z"
+private val PHOTO_REST = listOf("M6 17L10.5 12L13.5 15L16 12.5L19 17", "M14.9 8.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0")
+private const val ALBUM_FRAME = "M6.5 8.5H17.5a3.5 3.5 0 0 1 3.5 3.5V17.5a3.5 3.5 0 0 1 -3.5 3.5H6.5a3.5 3.5 0 0 1 -3.5 -3.5V12a3.5 3.5 0 0 1 3.5 -3.5Z"
+private val ALBUM_REST = listOf("M6 3.2H18M4.5 5.8H19.5", "M6.5 17.5L10 14L13 16.5L15.2 14.5L17.5 17.5")
+
+private fun lineIcon(name: String, on: Boolean, frame: String, rest: List<String>): ImageVector {
+    val w = if (on) 1.9f else 1.7f
+    return ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+        if (on) addPath(PathParser().parsePathString(frame).toNodes(), fill = SolidColor(Color.Black), fillAlpha = .22f)
+        for (d in listOf(frame) + rest) {
+            addPath(PathParser().parsePathString(d).toNodes(), stroke = SolidColor(Color.Black), strokeLineWidth = w,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        }
+    }.build()
+}
+
+private val IconPhotoOff: ImageVector by lazy { lineIcon("photoOff", false, PHOTO_FRAME, PHOTO_REST) }
+private val IconPhotoOn: ImageVector by lazy { lineIcon("photoOn", true, PHOTO_FRAME, PHOTO_REST) }
+private val IconAlbumOff: ImageVector by lazy { lineIcon("albumOff", false, ALBUM_FRAME, ALBUM_REST) }
+private val IconAlbumOn: ImageVector by lazy { lineIcon("albumOn", true, ALBUM_FRAME, ALBUM_REST) }
