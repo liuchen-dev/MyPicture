@@ -332,11 +332,7 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                     }
                 }
             }
-            infoTarget?.let { m ->
-                AlertDialog(onDismissRequest = { infoTarget = null },
-                    confirmButton = { TextButton(onClick = { infoTarget = null }) { Text(tr("Tutup", "Close")) } },
-                    title = { Text("Info") }, text = { Text(infoText(m)) })
-            }
+            infoTarget?.let { m -> InfoDialog(m) { infoTarget = null } }
         }
     }
 }
@@ -369,32 +365,6 @@ fun Header(title: String, showBack: Boolean, pal: Pal, searchOpen: Boolean, quer
                     focusedContainerColor = pal.surface, unfocusedContainerColor = pal.surface,
                     focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp))
-        }
-    }
-}
-
-@Composable
-fun FloatingNav(page: Int, pal: Pal, modifier: Modifier, onSelect: (Int) -> Unit) {
-    val shape = RoundedCornerShape(30.dp)
-    Row(modifier.shadow(12.dp, shape).clip(shape).background(pal.surface.copy(alpha = .95f)).padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        NavItem(Icons.Rounded.Image, tr("Foto", "Photos"), page == 0, pal) { onSelect(0) }
-        NavItem(Icons.Rounded.Collections, "Album", page == 1, pal) { onSelect(1) }
-    }
-}
-
-@Composable
-private fun NavItem(icon: ImageVector, label: String, sel: Boolean, pal: Pal, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (sel) pal.accent else Color.Transparent, label = "navbg")
-    val fg by animateColorAsState(
-        if (sel) (if (pal.dark) Color.Black else Color.White) else pal.text.copy(alpha = .7f), label = "navfg")
-    Row(Modifier.clip(RoundedCornerShape(24.dp)).background(bg).clickable(onClick = onClick)
-        .padding(horizontal = 18.dp, vertical = 10.dp).animateContentSize(),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, label, tint = fg, modifier = Modifier.size(22.dp))
-        if (sel) {
-            Spacer(Modifier.width(8.dp))
-            Text(label, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
     }
 }

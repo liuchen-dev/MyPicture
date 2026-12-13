@@ -10,6 +10,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -48,32 +49,31 @@ fun launchRemoval(ctx: Context, launcher: ActivityResultLauncher<IntentSenderReq
 
 @Composable
 fun DeleteDialog(count: Int, onDismiss: () -> Unit, onTrash: () -> Unit, onDelete: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(tr("Hapus $count item?", "Delete $count item(s)?")) },
-        text = {
-            Column {
-                Choice(Icons.Rounded.Delete, tr("Pindahkan ke tempat sampah", "Move to trash"),
-                    tr("Masih bisa dipulihkan", "Can be restored"), MaterialTheme.colorScheme.primary, onTrash)
-                Spacer(Modifier.height(8.dp))
-                Choice(Icons.Rounded.DeleteForever, tr("Hapus permanen", "Delete permanently"),
-                    tr("Tidak bisa dikembalikan", "Can't be undone"), DANGER, onDelete)
-            }
+    AppDialog(onDismiss, Icons.Rounded.Delete, DANGER, tr("Hapus $count item?", "Delete $count item(s)?"),
+        content = {
+            Choice(Icons.Rounded.Delete, tr("Pindahkan ke tempat sampah", "Move to trash"),
+                tr("Masih bisa dipulihkan", "Can be restored"), MaterialTheme.colorScheme.primary, onTrash)
+            Spacer(Modifier.height(10.dp))
+            Choice(Icons.Rounded.DeleteForever, tr("Hapus permanen", "Delete permanently"),
+                tr("Tidak bisa dikembalikan", "Can't be undone"), DANGER, onDelete)
         },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Batal", "Cancel")) } })
+        actions = { DialogButton(text = tr("Batal", "Cancel"), tint = MaterialTheme.colorScheme.onSurface, filled = false, onClick = onDismiss) })
 }
 
 @Composable
 private fun Choice(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, tint: Color,
                    onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(tint.copy(alpha = .12f))
+    val shape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(tint.copy(alpha = .10f))
+        .border(1.dp, tint.copy(alpha = .35f), shape)
         .clickable(onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = tint)
         Spacer(Modifier.width(12.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(sub, fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = .65f))
         }
+        Icon(Icons.Rounded.KeyboardArrowRight, null, tint = tint.copy(alpha = .7f))
     }
 }
 

@@ -264,10 +264,7 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
     if (confirmDelete) DeleteDialog(1, onDismiss = { confirmDelete = false },
         onTrash = { confirmDelete = false; launchRemoval(ctx, trashLauncher, listOf(cur), permanent = false) },
         onDelete = { confirmDelete = false; launchRemoval(ctx, trashLauncher, listOf(cur), permanent = true) })
-    if (info) AlertDialog(onDismissRequest = { info = false },
-        confirmButton = { TextButton(onClick = { info = false }) { Text(tr("Tutup","Close")) } },
-        title = { Text(tr("Info","Info")) },
-        text = { Text(infoText(cur)) })
+    if (info) InfoDialog(cur) { info = false }
 }
 
 @Composable

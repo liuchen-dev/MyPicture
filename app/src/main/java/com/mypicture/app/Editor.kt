@@ -321,9 +321,7 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
                 Icon(Icons.AutoMirrored.Rounded.Redo, "Redo", tint = pal.text.copy(alpha = if (idx < hist.lastIndex) 1f else .3f))
             }
             Spacer(Modifier.width(4.dp))
-            Button(onClick = { save() }, enabled = cur != null && !saving) {
-                Text(if (saving) tr("Menyimpan…", "Saving…") else tr("Simpan", "Save"))
-            }
+            SaveButton(pal, saving, cur != null && !saving) { save() }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp).onSizeChanged { boxSize = it }, Alignment.Center) {
             val s = shown
