@@ -322,17 +322,20 @@ fun Zoomable(m: Media, onPlay: (Media) -> Unit = {}, onZoom: (Boolean) -> Unit =
             }
         }
         .pointerInput(m.id) {
+            // Video hanya diputar lewat tombol putar di tengah (bukan dari seluruh area layar).
+            // Ketuk dua kali untuk zoom hanya berlaku untuk foto.
             detectTapGestures(
-                onTap = { if (m.video) onPlay(m) },
                 onDoubleTap = { tap ->
-                    if (scale > 1.01f) glide(1f, Offset.Zero)
-                    else {
-                        val target = 3f
-                        val rel = tap - Offset(size.width / 2f, size.height / 2f)
-                        val mx = size.width * (target - 1f) / 2f
-                        val my = size.height * (target - 1f) / 2f
-                        glide(target, Offset((-rel.x * (target - 1f)).coerceIn(-mx, mx),
-                                             (-rel.y * (target - 1f)).coerceIn(-my, my)))
+                    if (!m.video) {
+                        if (scale > 1.01f) glide(1f, Offset.Zero)
+                        else {
+                            val target = 3f
+                            val rel = tap - Offset(size.width / 2f, size.height / 2f)
+                            val mx = size.width * (target - 1f) / 2f
+                            val my = size.height * (target - 1f) / 2f
+                            glide(target, Offset((-rel.x * (target - 1f)).coerceIn(-mx, mx),
+                                                 (-rel.y * (target - 1f)).coerceIn(-my, my)))
+                        }
                     }
                 })
         }
@@ -345,8 +348,11 @@ fun Zoomable(m: Media, onPlay: (Media) -> Unit = {}, onZoom: (Boolean) -> Unit =
             if (zoomedNow && !m.video) AsyncImage(ImageRequest.Builder(ctx).data(m.uri).size(3072).build(), null,
                 imageLoader = LocalLoader.current, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
-        if (m.video) Icon(Icons.Rounded.PlayCircle, null, tint = Color.White,
-            modifier = Modifier.align(Alignment.Center).size(64.dp))
+        if (m.video) Box(Modifier.align(Alignment.Center).size(72.dp).clip(RoundedCornerShape(50))
+            .background(Color(0x66000000)).clickable { onPlay(m) }, Alignment.Center) {
+            Icon(Icons.Rounded.PlayArrow, tr("Putar video", "Play video"), tint = Color.White,
+                modifier = Modifier.size(44.dp))
+        }
     }
 }
 

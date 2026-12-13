@@ -11,7 +11,7 @@ android {
         minSdk = 30
         targetSdk = 34
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
-        versionName = "2.5"
+        versionName = "2.6"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     signingConfigs {
