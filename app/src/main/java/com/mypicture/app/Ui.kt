@@ -470,7 +470,7 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp)
             .navigationBarsPadding()) {
             DropdownSetting(tr("Tema", "Theme"), THEMES.map { tr(it.nameId, it.nameEn) },
-                THEMES.map { it.swatch }, themeIdx, pal, onTheme)
+                THEMES.map { it.swatch }, themeIdx, pal, onPick = onTheme)
             DropdownSetting(tr("Bahasa", "Language"), listOf("Bahasa Indonesia", "English"), null,
                 if (Lang.en) 1 else 0, pal) { onLang(it == 1) }
             DropdownSetting(tr("Efek latar", "Background effect"),
