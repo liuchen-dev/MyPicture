@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.compose.foundation.ExperimentalFoundationApi
 import android.os.Build
+import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -104,6 +105,8 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
             .let { if (it == Fx.NONE) Fx.STARS else it })
     }
     // lokasi simpan hasil edit: 0 = folder MyPicture, 1 = folder yang sama dengan foto asli
+    var allFiles by remember { mutableStateOf(hasAllFiles()) }
+    var askAllFiles by remember { mutableStateOf(false) }
     var saveLoc by remember { mutableIntStateOf(prefs.getInt("save_loc", 0).coerceIn(0, 1)) }
     val pal = THEMES[themeIdx].pal
 
@@ -124,6 +127,14 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = has() }
     LaunchedEffect(Unit) { if (!granted) permLauncher.launch(perms) }
 
+    // pertama kali dibuka (setelah izin foto beres): tawarkan izin "Akses semua file" satu kali
+    LaunchedEffect(granted, allFiles) {
+        if (granted && !allFiles && !prefs.getBoolean("allfiles_asked", false)) {
+            askAllFiles = true
+            prefs.edit().putBoolean("allfiles_asked", true).apply()
+        }
+    }
+
     var reload by remember { mutableIntStateOf(0) }
     var items by remember { mutableStateOf(emptyList<Media>()) }
     LaunchedEffect(granted, reload) { if (granted) items = withContext(Dispatchers.IO) { loadMedia(ctx) } }
@@ -132,7 +143,7 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val activity = ctx as ComponentActivity
     DisposableEffect(activity) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) { granted = has(); reload++ }
+            if (e == Lifecycle.Event.ON_RESUME) { granted = has(); allFiles = hasAllFiles(); reload++ }
         }
         activity.lifecycle.addObserver(obs)
         onDispose { activity.lifecycle.removeObserver(obs) }
@@ -291,6 +302,8 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                             fx = n; prefs.edit().putString("fx", n.name).apply()
                         },
                         onLang = { Lang.en = it; prefs.edit().putInt("lang", if (it) 1 else 0).apply() },
+                        allFiles = allFiles,
+                        onAllFiles = { openAllFilesSettings(ctx) },
                         saveLoc = saveLoc,
                         onSaveLoc = { saveLoc = it; prefs.edit().putInt("save_loc", it).apply() },
                         onTrash = { trashOpen = true },
@@ -318,6 +331,16 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                 }
             }
 
+            if (askAllFiles) AppDialog({ askAllFiles = false }, tr("Izinkan akses semua file", "Allow all files access"),
+                content = {
+                    Text(tr("Supaya hasil edit foto bisa disimpan di folder yang sama dengan foto aslinya, di folder mana pun. MyPicture tidak memakai internet. Kamu bisa mengubahnya kapan saja di Pengaturan.",
+                        "So edited photos can be saved in the same folder as the original, wherever it is. MyPicture doesn't use the internet. You can change this anytime in Settings."),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = .7f), fontSize = 14.sp)
+                },
+                actions = {
+                    DialogAction(tr("Nanti", "Later"), MaterialTheme.colorScheme.onSurface.copy(alpha = .7f)) { askAllFiles = false }
+                    DialogAction(tr("Buka pengaturan", "Open settings"), bold = true) { askAllFiles = false; openAllFilesSettings(ctx) }
+                })
             if (deleteOpen) DeleteDialog(selItems.size, onDismiss = { deleteOpen = false },
                 onTrash = { deleteOpen = false; launchRemoval(ctx, trashLauncher, selItems, permanent = false) },
                 onDelete = { deleteOpen = false; launchRemoval(ctx, trashLauncher, selItems, permanent = true) })
@@ -462,7 +485,7 @@ fun AlbumGrid(list: List<Media>, pal: Pal, bottom: Dp, onOpen: (String) -> Unit)
 
 @Composable
 fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx: (Fx) -> Unit, onFxToggle: (Boolean) -> Unit,
-                   onLang: (Boolean) -> Unit, saveLoc: Int, onSaveLoc: (Int) -> Unit,
+                   onLang: (Boolean) -> Unit, allFiles: Boolean, onAllFiles: () -> Unit, saveLoc: Int, onSaveLoc: (Int) -> Unit,
                    onTrash: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(pal.bg).blockTouches().statusBarsPadding()) {
@@ -482,9 +505,11 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
                 listOf(tr("Folder MyPicture", "MyPicture folder"),
                     tr("Folder yang sama dengan foto asli", "Same folder as the original")),
                 null, saveLoc, pal) { onSaveLoc(it) }
-            Text(tr("Kalau folder asli tidak bisa dipakai, hasil edit otomatis disimpan di folder MyPicture.",
-                "If the original folder can't be used, the edit is saved in the MyPicture folder instead."),
-                color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(bottom = 18.dp))
+            Text(tr("Folder di luar DCIM/Pictures butuh izin Akses semua file (di bawah). Kalau folder asli tidak bisa dipakai, hasil edit disimpan di folder MyPicture.",
+                "Folders outside DCIM/Pictures need All files access (below). If the original folder can't be used, the edit is saved in the MyPicture folder."),
+                color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(bottom = 12.dp))
+            AllFilesRow(pal, allFiles, onAllFiles)
+            Spacer(Modifier.height(18.dp))
             DropdownSetting(tr("Efek latar", "Background effect"),
                 Fx.values().map { it.icon + "  " + tr(it.id, it.en) }, null, fx.ordinal, pal,
                 trailing = {
@@ -502,6 +527,22 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
             TrashRow(pal, onTrash)
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+@Composable
+fun AllFilesRow(pal: Pal, on: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pal.surface)
+        .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (on) Icons.Rounded.CheckCircle else Icons.Rounded.FolderOpen, null, tint = pal.accent)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(tr("Akses semua file", "All files access"), color = pal.text)
+            Text(if (on) tr("Aktif", "On") else tr("Belum aktif, ketuk untuk mengizinkan", "Off, tap to allow"),
+                color = pal.text.copy(alpha = .6f), fontSize = 12.sp)
+        }
+        Icon(Icons.Rounded.KeyboardArrowRight, null, tint = pal.text.copy(alpha = .7f))
     }
 }
 

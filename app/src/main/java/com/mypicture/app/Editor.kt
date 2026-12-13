@@ -9,6 +9,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect as ARect
+import android.media.MediaScannerConnection
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -298,22 +300,42 @@ fun Editor(m: Media, pal: Pal, sameFolder: Boolean = false, onClose: () -> Unit,
                     colorFilter = ColorMatrixColorFilter(AColorMatrix(buildMatrix(s.b, s.c, s.s, s.f)))
                 }
                 ACanvas(out).drawBitmap(b, ARect(l, t, l + cw, t + ch), ARect(0, 0, cw, ch), paint)
-                fun insertAt(dir: String, name: String) = runCatching {
-                    val cv = ContentValues().apply {
-                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                        put(MediaStore.Images.Media.RELATIVE_PATH, dir)
-                    }
-                    ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                }.getOrNull()
-                // folder asli (kalau dipilih di pengaturan); kalau ditolak sistem, jatuh ke folder MyPicture
-                val origDir = if (sameFolder) m.rel.takeIf { it.isNotBlank() } else null
                 val base = m.name.substringBeforeLast('.').ifBlank { "MyPicture" }
-                val inOrig = origDir?.let { insertAt(it, base + "_edit.jpg") }
-                inOriginal = inOrig != null
-                val u = (inOrig ?: insertAt(Environment.DIRECTORY_PICTURES + "/MyPicture",
-                    "MyPicture_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"))!!
-                ctx.contentResolver.openOutputStream(u)!!.use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                var done = false
+                // 1) Izin "Akses semua file" aktif: tulis langsung ke folder asli (folder apa pun)
+                if (sameFolder && Environment.isExternalStorageManager()) {
+                    done = runCatching {
+                        val path = ctx.contentResolver.query(m.uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+                            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        val dir = path?.let { File(it).parentFile }
+                        if (dir == null || !dir.isDirectory) error("folder asli tidak ditemukan")
+                        var f = File(dir, base + "_edit.jpg")
+                        var n = 2
+                        while (f.exists()) { f = File(dir, base + "_edit_" + n + ".jpg"); n++ }
+                        try {
+                            f.outputStream().use { os -> out.compress(Bitmap.CompressFormat.JPEG, 95, os) }
+                        } catch (e: Exception) { f.delete(); throw e }
+                        MediaScannerConnection.scanFile(ctx, arrayOf(f.absolutePath), arrayOf("image/jpeg"), null)
+                    }.isSuccess
+                    if (done) inOriginal = true
+                }
+                // 2) Tanpa izin itu: folder asli lewat MediaStore (hanya DCIM/Pictures), lalu folder MyPicture
+                if (!done) {
+                    fun insertAt(dir: String, name: String) = runCatching {
+                        val cv = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                            put(MediaStore.Images.Media.RELATIVE_PATH, dir)
+                        }
+                        ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                    }.getOrNull()
+                    val origDir = if (sameFolder) m.rel.takeIf { it.isNotBlank() } else null
+                    val inOrig = origDir?.let { insertAt(it, base + "_edit.jpg") }
+                    inOriginal = inOrig != null
+                    val u = (inOrig ?: insertAt(Environment.DIRECTORY_PICTURES + "/MyPicture",
+                        "MyPicture_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"))!!
+                    ctx.contentResolver.openOutputStream(u)!!.use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                }
             }.isSuccess
             withContext(Dispatchers.Main) {
                 saving = false

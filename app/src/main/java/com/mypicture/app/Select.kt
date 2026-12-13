@@ -3,7 +3,9 @@ package com.mypicture.app
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Environment
+import android.provider.Settings
 import android.provider.MediaStore
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -24,6 +26,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
+
+/** Izin "Akses semua file": dibutuhkan supaya hasil edit bisa disimpan di folder asli mana pun. */
+fun hasAllFiles(): Boolean = Environment.isExternalStorageManager()
+
+fun openAllFilesSettings(ctx: Context) {
+    runCatching {
+        ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.fromParts("package", ctx.packageName, null)))
+    }.onFailure {
+        runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+    }
+}
 
 private fun cleanName(s: String) = s.replace(Regex("[\\\\/:*?\"<>|]"), "").trim()
 
