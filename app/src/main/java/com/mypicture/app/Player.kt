@@ -15,7 +15,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -29,7 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -191,22 +195,55 @@ fun VideoPlayer(m: Media, onClose: () -> Unit) {
                             tr("Putar/jeda", "Play/pause"), tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     Text(fmtDur(pos.toLong()), color = Color.White, fontSize = 12.sp)
-                    Slider(value = pos.toFloat().coerceIn(0f, dur.coerceAtLeast(1).toFloat()),
-                        onValueChange = { dragging = true; pos = it.toInt() },
-                        onValueChangeFinished = { vv?.seekTo(pos); dragging = false },
-                        valueRange = 0f..dur.coerceAtLeast(1).toFloat(),
-                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent,
-                            inactiveTrackColor = Color.White.copy(alpha = .3f)),
-                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp))
+                    SeekBar(pos.toFloat(), dur.coerceAtLeast(1).toFloat(), accent,
+                        Modifier.weight(1f).padding(horizontal = 8.dp),
+                        onChange = { dragging = true; pos = it.toInt() },
+                        onFinish = { vv?.seekTo(pos); dragging = false })
                     Text(fmtDur(dur.toLong()), color = Color.White, fontSize = 12.sp)
                     IconButton(onClick = {
                         activity?.requestedOrientation = if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                        else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                     }) {
                         Icon(Icons.Rounded.ScreenRotation, tr("Putar layar", "Rotate screen"), tint = Color.White)
                     }
                 }
             }
+        }
+    }
+}
+
+/** Garis durasi sederhana: garis tipis + titik kecil, bisa diketuk atau digeser. */
+@Composable
+private fun SeekBar(value: Float, max: Float, accent: Color, modifier: Modifier,
+                    onChange: (Float) -> Unit, onFinish: () -> Unit) {
+    val curMax by rememberUpdatedState(max)
+    val curChange by rememberUpdatedState(onChange)
+    val curFinish by rememberUpdatedState(onFinish)
+    val frac = if (max > 0f) (value / max).coerceIn(0f, 1f) else 0f
+    Box(modifier.height(32.dp)
+        .pointerInput(Unit) {
+            val r = 7.dp.toPx()
+            detectTapGestures(onTap = { o ->
+                curChange(((o.x - r) / (size.width - 2 * r)).coerceIn(0f, 1f) * curMax); curFinish()
+            })
+        }
+        .pointerInput(Unit) {
+            val r = 7.dp.toPx()
+            detectHorizontalDragGestures(
+                onDragStart = { o -> curChange(((o.x - r) / (size.width - 2 * r)).coerceIn(0f, 1f) * curMax) },
+                onDragEnd = { curFinish() }, onDragCancel = { curFinish() }) { change, _ ->
+                change.consume()
+                curChange(((change.position.x - r) / (size.width - 2 * r)).coerceIn(0f, 1f) * curMax)
+            }
+        }) {
+        Canvas(Modifier.fillMaxSize()) {
+            val r = 7.dp.toPx()
+            val cy = size.height / 2f
+            val w = size.width - 2 * r
+            val stroke = 2.dp.toPx()
+            drawLine(Color.White.copy(alpha = .35f), Offset(r, cy), Offset(r + w, cy), stroke, StrokeCap.Round)
+            drawLine(accent, Offset(r, cy), Offset(r + w * frac, cy), stroke, StrokeCap.Round)
+            drawCircle(accent, radius = 6.dp.toPx(), center = Offset(r + w * frac, cy))
         }
     }
 }
