@@ -114,10 +114,13 @@ fun VideoPlayer(m: Media, onClose: () -> Unit) {
         delay(4000)
         if (!ready && !failed) v.setVideoURI(m.uri)
     }
-    LaunchedEffect(vv, ready) {
-        while (true) {
-            val v = vv
-            if (v != null && ready && !dragging) pos = v.currentPosition
+    // posisi diperbarui hanya saat video benar-benar diputar (saat jeda/di latar belakang tidak ada pekerjaan berulang)
+    LaunchedEffect(vv, ready, playing) {
+        val v = vv ?: return@LaunchedEffect
+        if (!ready) return@LaunchedEffect
+        if (!dragging) pos = v.currentPosition
+        while (playing) {
+            if (!dragging) pos = v.currentPosition
             delay(250)
         }
     }

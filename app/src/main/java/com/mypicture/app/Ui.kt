@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import androidx.compose.foundation.ExperimentalFoundationApi
 import android.os.Build
+import android.graphics.drawable.ColorDrawable
 import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -111,13 +113,6 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
     val pal = THEMES[themeIdx].pal
 
     val view = LocalView.current
-    SideEffect {
-        val w = (view.context as Activity).window
-        WindowCompat.getInsetsController(w, view).apply {
-            isAppearanceLightStatusBars = !pal.dark
-            isAppearanceLightNavigationBars = !pal.dark
-        }
-    }
 
     val perms = if (Build.VERSION.SDK_INT >= 33)
         arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
@@ -154,6 +149,8 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
         val run = Runnable { reload++ }
         val obs = object : ContentObserver(handler) {
             override fun onChange(selfChange: Boolean) {
+                // di latar belakang tidak perlu muat ulang; saat aplikasi dibuka lagi (ON_RESUME) galeri dimuat ulang
+                if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
                 handler.removeCallbacks(run)
                 handler.postDelayed(run, 700)
             }
@@ -174,6 +171,24 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
     viewer?.let { lastV = it }
     var editing by remember { mutableStateOf<Media?>(null) }
     var ext by remember { mutableStateOf<Media?>(null) }
+
+    // Bilah sistem (atas & bawah) mengikuti tema: transparan sehingga warna tema terlihat,
+    // tanpa lapisan abu-abu bawaan sistem. Di penampil foto (latar hitam) ikon bilah dibuat terang.
+    LaunchedEffect(themeIdx) {
+        val w = (view.context as Activity).window
+        w.setBackgroundDrawable(ColorDrawable(pal.bg.toArgb()))
+        w.statusBarColor = android.graphics.Color.TRANSPARENT
+        w.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
+    }
+    val darkBars = pal.dark || viewer != null || ext != null
+    SideEffect {
+        val w = (view.context as Activity).window
+        WindowCompat.getInsetsController(w, view).apply {
+            isAppearanceLightStatusBars = !darkBars
+            isAppearanceLightNavigationBars = !darkBars
+        }
+    }
     var settings by remember { mutableStateOf(false) }
     var trashOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
