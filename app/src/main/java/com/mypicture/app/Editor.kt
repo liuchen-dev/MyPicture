@@ -197,7 +197,7 @@ private fun ToolBtn(icon: ImageVector, label: String, active: Boolean, pal: Pal,
 }
 
 @Composable
-fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
+fun Editor(m: Media, pal: Pal, sameFolder: Boolean = false, onClose: () -> Unit, onSaved: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val hist = remember { mutableStateListOf<Snap>() }
@@ -287,6 +287,7 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
         val cr = if (tool == Tool.CROP) crop else null
         saving = true
         scope.launch(Dispatchers.IO) {
+            var inOriginal = false
             val ok = runCatching {
                 val l = (cr?.left ?: 0f).roundToInt().coerceIn(0, b.width - 1)
                 val t = (cr?.top ?: 0f).roundToInt().coerceIn(0, b.height - 1)
@@ -297,18 +298,27 @@ fun Editor(m: Media, pal: Pal, onClose: () -> Unit, onSaved: () -> Unit) {
                     colorFilter = ColorMatrixColorFilter(AColorMatrix(buildMatrix(s.b, s.c, s.s, s.f)))
                 }
                 ACanvas(out).drawBitmap(b, ARect(l, t, l + cw, t + ch), ARect(0, 0, cw, ch), paint)
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME,
-                        "MyPicture_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg")
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MyPicture")
-                }
-                val u = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)!!
+                fun insertAt(dir: String, name: String) = runCatching {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, dir)
+                    }
+                    ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                }.getOrNull()
+                // folder asli (kalau dipilih di pengaturan); kalau ditolak sistem, jatuh ke folder MyPicture
+                val origDir = if (sameFolder) m.rel.takeIf { it.isNotBlank() } else null
+                val base = m.name.substringBeforeLast('.').ifBlank { "MyPicture" }
+                val inOrig = origDir?.let { insertAt(it, base + "_edit.jpg") }
+                inOriginal = inOrig != null
+                val u = (inOrig ?: insertAt(Environment.DIRECTORY_PICTURES + "/MyPicture",
+                    "MyPicture_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".jpg"))!!
                 ctx.contentResolver.openOutputStream(u)!!.use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }
             }.isSuccess
             withContext(Dispatchers.Main) {
                 saving = false
-                Toast.makeText(ctx, if (ok) tr("Tersimpan sebagai salinan di album MyPicture", "Saved as a copy in the MyPicture album")
+                Toast.makeText(ctx, if (ok && inOriginal) tr("Tersimpan sebagai salinan di folder yang sama dengan foto asli", "Saved as a copy in the original photo's folder")
+                else if (ok) tr("Tersimpan sebagai salinan di album MyPicture", "Saved as a copy in the MyPicture album")
                 else tr("Gagal menyimpan", "Save failed"), Toast.LENGTH_SHORT).show()
                 if (ok) onSaved()
             }

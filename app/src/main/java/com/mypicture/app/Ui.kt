@@ -103,6 +103,8 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
         mutableStateOf(runCatching { Fx.valueOf(prefs.getString("fx_last", "STARS")!!) }.getOrDefault(Fx.STARS)
             .let { if (it == Fx.NONE) Fx.STARS else it })
     }
+    // lokasi simpan hasil edit: 0 = folder MyPicture, 1 = folder yang sama dengan foto asli
+    var saveLoc by remember { mutableIntStateOf(prefs.getInt("save_loc", 0).coerceIn(0, 1)) }
     val pal = THEMES[themeIdx].pal
 
     val view = LocalView.current
@@ -289,6 +291,8 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                             fx = n; prefs.edit().putString("fx", n.name).apply()
                         },
                         onLang = { Lang.en = it; prefs.edit().putInt("lang", if (it) 1 else 0).apply() },
+                        saveLoc = saveLoc,
+                        onSaveLoc = { saveLoc = it; prefs.edit().putInt("save_loc", it).apply() },
                         onTrash = { trashOpen = true },
                         onBack = { settings = false })
                 }
@@ -309,7 +313,7 @@ fun App(incoming: Intent?, onConsumed: () -> Unit) {
                         onEdit = { editing = it })
                 }
                 editing?.let {
-                    Editor(it, pal, onClose = { editing = null },
+                    Editor(it, pal, sameFolder = saveLoc == 1, onClose = { editing = null },
                         onSaved = { editing = null; viewer = null; ext = null; reload++ })
                 }
             }
@@ -458,7 +462,8 @@ fun AlbumGrid(list: List<Media>, pal: Pal, bottom: Dp, onOpen: (String) -> Unit)
 
 @Composable
 fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx: (Fx) -> Unit, onFxToggle: (Boolean) -> Unit,
-                   onLang: (Boolean) -> Unit, onTrash: () -> Unit, onBack: () -> Unit) {
+                   onLang: (Boolean) -> Unit, saveLoc: Int, onSaveLoc: (Int) -> Unit,
+                   onTrash: () -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().background(pal.bg).blockTouches().statusBarsPadding()) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -473,6 +478,13 @@ fun SettingsScreen(pal: Pal, themeIdx: Int, onTheme: (Int) -> Unit, fx: Fx, onFx
                 THEMES.map { it.swatch }, themeIdx, pal, onPick = onTheme)
             DropdownSetting(tr("Bahasa", "Language"), listOf("Bahasa Indonesia", "English"), null,
                 if (Lang.en) 1 else 0, pal) { onLang(it == 1) }
+            DropdownSetting(tr("Simpan hasil edit di", "Save edited photos in"),
+                listOf(tr("Folder MyPicture", "MyPicture folder"),
+                    tr("Folder yang sama dengan foto asli", "Same folder as the original")),
+                null, saveLoc, pal) { onSaveLoc(it) }
+            Text(tr("Kalau folder asli tidak bisa dipakai, hasil edit otomatis disimpan di folder MyPicture.",
+                "If the original folder can't be used, the edit is saved in the MyPicture folder instead."),
+                color = pal.text.copy(alpha = .55f), fontSize = 12.sp, modifier = Modifier.padding(bottom = 18.dp))
             DropdownSetting(tr("Efek latar", "Background effect"),
                 Fx.values().map { it.icon + "  " + tr(it.id, it.en) }, null, fx.ordinal, pal,
                 trailing = {
