@@ -54,7 +54,15 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.input.pointer.positionChanged
+import kotlinx.coroutines.Job
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -233,7 +241,10 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
     BackHandler(onBack = onClose)
     val cur = list[pager.currentPage.coerceIn(0, list.lastIndex)]
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { list[it].id }) { p -> Zoomable(list[p]) }
+        var zoomed by remember { mutableStateOf(false) }
+        HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { list[it].id }) { p ->
+            Zoomable(list[p]) { z -> if (p == pager.currentPage) zoomed = z }
+        }
         IconButton(onClick = onClose, Modifier.statusBarsPadding().padding(4.dp)) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Kembali","Back"), tint = Color.White)
         }
@@ -260,21 +271,77 @@ fun Viewer(list: List<Media>, start: Int, pal: Pal, onClose: () -> Unit, onTrash
 }
 
 @Composable
-fun Zoomable(m: Media) {
+fun Zoomable(m: Media, onZoom: (Boolean) -> Unit = {}) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var scale by remember { mutableFloatStateOf(1f) }
     var off by remember { mutableStateOf(Offset.Zero) }
+    val jobRef = remember { arrayOfNulls<Job>(1) }
+    val zoomedNow = scale > 1.01f
+    LaunchedEffect(zoomedNow) { onZoom(zoomedNow) }
+    DisposableEffect(Unit) { onDispose { onZoom(false) } }
+
+    // animasi membal (playful) menuju skala & posisi tujuan
+    fun glide(toScale: Float, toOff: Offset) {
+        jobRef[0]?.cancel()
+        val s0 = scale
+        val o0 = off
+        jobRef[0] = scope.launch {
+            animate(0f, 1f, animationSpec = spring(dampingRatio = 0.65f, stiffness = 260f)) { t, _ ->
+                scale = s0 + (toScale - s0) * t
+                off = Offset(o0.x + (toOff.x - o0.x) * t, o0.y + (toOff.y - o0.y) * t)
+            }
+            scale = toScale; off = toOff
+        }
+    }
+
     Box(Modifier.fillMaxSize()
+        .pointerInput(m.id) {
+            // cubit dua jari: aktif sejak ukuran normal. Satu jari hanya menggeser foto saat sedang diperbesar.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                jobRef[0]?.cancel()
+                do {
+                    val ev = awaitPointerEvent()
+                    if (ev.changes.size > 1 || scale > 1.01f) {
+                        val z = ev.calculateZoom()
+                        val pan = ev.calculatePan()
+                        if (z != 1f || pan != Offset.Zero) {
+                            val c = ev.calculateCentroid(useCurrent = true)
+                            val ctr = Offset(size.width / 2f, size.height / 2f)
+                            val ns = (scale * z).coerceIn(0.6f, 6f)
+                            val rel = c - ctr
+                            val ratio = ns / scale
+                            val mx = (size.width * (ns - 1f) / 2f).coerceAtLeast(0f)
+                            val my = (size.height * (ns - 1f) / 2f).coerceAtLeast(0f)
+                            off = Offset(
+                                (rel.x + pan.x - ratio * (rel.x - off.x)).coerceIn(-mx, mx),
+                                (rel.y + pan.y - ratio * (rel.y - off.y)).coerceIn(-my, my))
+                            scale = ns
+                            ev.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    }
+                } while (ev.changes.any { it.pressed })
+                if (scale < 1f) glide(1f, Offset.Zero)
+            }
+        }
         .pointerInput(m.id) {
             detectTapGestures(
                 onTap = { if (m.video) runCatching {
                     ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(m.uri, "video/*")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } },
-                onDoubleTap = { scale = if (scale > 1f) 1f else 3f; off = Offset.Zero })
+                onDoubleTap = { tap ->
+                    if (scale > 1.01f) glide(1f, Offset.Zero)
+                    else {
+                        val target = 3f
+                        val rel = tap - Offset(size.width / 2f, size.height / 2f)
+                        val mx = size.width * (target - 1f) / 2f
+                        val my = size.height * (target - 1f) / 2f
+                        glide(target, Offset((-rel.x * (target - 1f)).coerceIn(-mx, mx),
+                                             (-rel.y * (target - 1f)).coerceIn(-my, my)))
+                    }
+                })
         }
-        .then(if (scale > 1f) Modifier.pointerInput(m.id) {
-            detectTransformGestures { _, pan, zoom, _ -> scale = (scale * zoom).coerceIn(1f, 5f); off += pan }
-        } else Modifier)
     ) {
         AsyncImage(ImageRequest.Builder(ctx).data(m.uri).build(), m.name, imageLoader = LocalLoader.current,
             contentScale = ContentScale.Fit,
