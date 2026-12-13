@@ -10,15 +10,23 @@ android {
         applicationId = "com.mypicture.app"
         minSdk = 30
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = (System.currentTimeMillis() / 60000L).toInt()
+        versionName = "2.5"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    }
+    signingConfigs {
+        create("mypicture") {
+            storeFile = file("mypicture.keystore")
+            storePassword = "mypicture123"
+            keyAlias = "mypicture"
+            keyPassword = "mypicture123"
+        }
     }
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("mypicture")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
