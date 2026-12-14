@@ -182,9 +182,12 @@ fun SaveButton(pal: Pal, saving: Boolean, enabled: Boolean, onClick: () -> Unit)
 @Composable
 fun FloatingNav(page: Int, pal: Pal, modifier: Modifier, onSelect: (Int) -> Unit) {
     val shape = RoundedCornerShape(30.dp)
-    Row(modifier.shadow(14.dp, shape, ambientColor = pal.accent, spotColor = pal.accent)
-        .clip(shape).background(pal.surface.copy(alpha = .94f))
-        .border(1.dp, pal.accent.copy(alpha = .25f), shape).padding(6.dp),
+    // Warna menu ikut tema: permukaan dicampur sedikit warna aksen, solid (tidak tembus pandang).
+    val navBg by animateColorAsState(lerp(pal.surface, pal.accent, if (pal.dark) .14f else .16f), label = "navbg0")
+    val navBorder by animateColorAsState(pal.accent.copy(alpha = .45f), label = "navborder")
+    Row(modifier.shadow(12.dp, shape, ambientColor = pal.accent, spotColor = pal.accent)
+        .clip(shape).background(navBg)
+        .border(1.dp, navBorder, shape).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         NavItem(IconPhotoOff, IconPhotoOn, tr("Foto", "Photos"), page == 0, pal) { onSelect(0) }
         NavItem(IconAlbumOff, IconAlbumOn, "Album", page == 1, pal) { onSelect(1) }
@@ -193,12 +196,11 @@ fun FloatingNav(page: Int, pal: Pal, modifier: Modifier, onSelect: (Int) -> Unit
 
 @Composable
 private fun NavItem(off: ImageVector, on: ImageVector, label: String, sel: Boolean, pal: Pal, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (sel) pal.accent.copy(alpha = .18f) else Color.Transparent, label = "navbg")
-    val fg by animateColorAsState(if (sel) pal.accent else pal.text.copy(alpha = .65f), label = "navfg")
+    val bg by animateColorAsState(if (sel) pal.accent else Color.Transparent, label = "navbg")
+    val fg by animateColorAsState(if (sel) pal.bg else pal.text.copy(alpha = .7f), label = "navfg")
     val sc by animateFloatAsState(if (sel) 1.12f else 1f, spring(dampingRatio = .4f, stiffness = 350f), label = "navsc")
     val shape = RoundedCornerShape(24.dp)
     Row(Modifier.clip(shape).background(bg)
-        .then(if (sel) Modifier.border(1.dp, pal.accent.copy(alpha = .5f), shape) else Modifier)
         .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp).animateContentSize(),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(if (sel) on else off, label, tint = fg,
