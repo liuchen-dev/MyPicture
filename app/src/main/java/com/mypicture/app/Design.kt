@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -24,8 +25,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -178,16 +181,32 @@ fun SaveButton(pal: Pal, saving: Boolean, enabled: Boolean, onClick: () -> Unit)
     }
 }
 
-/** Menu bawah melayang: ikon garis (outline) saat tidak aktif, terisi + membal saat aktif. */
+/**
+ * Menu bawah melayang bergaya 3D minimalis: badan menu punya cahaya dari atas (atas lebih terang, bawah lebih gelap),
+ * tepi berkilau di atas, bayangan berlapis supaya terlihat mengambang, dan tombol aktif timbul seperti tombol sungguhan
+ * yang ikut "tenggelam" saat ditekan.
+ */
 @Composable
 fun FloatingNav(page: Int, pal: Pal, modifier: Modifier, onSelect: (Int) -> Unit) {
     val shape = RoundedCornerShape(30.dp)
-    // Warna menu ikut tema: permukaan dicampur sedikit warna aksen, solid (tidak tembus pandang).
-    val navBg by animateColorAsState(lerp(pal.surface, pal.accent, if (pal.dark) .14f else .16f), label = "navbg0")
-    val navBorder by animateColorAsState(pal.accent.copy(alpha = .45f), label = "navborder")
-    Row(modifier.shadow(12.dp, shape, ambientColor = pal.accent, spotColor = pal.accent)
-        .clip(shape).background(navBg)
-        .border(1.dp, navBorder, shape).padding(6.dp),
+    val base by animateColorAsState(lerp(pal.surface, pal.accent, if (pal.dark) .14f else .16f), label = "navbg0")
+    val top = lerp(base, Color.White, if (pal.dark) .10f else .55f)
+    val bottom = lerp(base, Color.Black, if (pal.dark) .24f else .10f)
+    val rim = Brush.verticalGradient(listOf(
+        Color.White.copy(alpha = if (pal.dark) .38f else .95f),
+        pal.accent.copy(alpha = .22f),
+        Color.Black.copy(alpha = if (pal.dark) .50f else .16f)))
+    Row(modifier
+        .shadow(24.dp, shape, ambientColor = pal.accent.copy(alpha = .55f),
+            spotColor = if (pal.dark) Color.Black else lerp(pal.accent, Color.Black, .55f))
+        .clip(shape)
+        .background(Brush.verticalGradient(listOf(top, base, bottom)))
+        .drawBehind {
+            // kilau lembut di separuh atas, seperti permukaan yang menangkap cahaya
+            drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = if (pal.dark) .10f else .30f), Color.Transparent),
+                endY = size.height * .55f))
+        }
+        .border(1.2.dp, rim, shape).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         NavItem(IconPhotoOff, IconPhotoOn, tr("Foto", "Photos"), page == 0, pal) { onSelect(0) }
         NavItem(IconAlbumOff, IconAlbumOn, "Album", page == 1, pal) { onSelect(1) }
@@ -196,12 +215,33 @@ fun FloatingNav(page: Int, pal: Pal, modifier: Modifier, onSelect: (Int) -> Unit
 
 @Composable
 private fun NavItem(off: ImageVector, on: ImageVector, label: String, sel: Boolean, pal: Pal, onClick: () -> Unit) {
-    val bg by animateColorAsState(if (sel) pal.accent else Color.Transparent, label = "navbg")
-    val fg by animateColorAsState(if (sel) pal.bg else pal.text.copy(alpha = .7f), label = "navfg")
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val a by animateFloatAsState(if (sel) 1f else 0f, tween(220), label = "navsel")
+    val elev by animateDpAsState(if (sel && !pressed) 9.dp else if (sel) 3.dp else 0.dp, label = "navelev")
+    val press by animateFloatAsState(if (pressed) .93f else 1f, spring(dampingRatio = .5f, stiffness = 500f), label = "navpress")
+    // teks/ikon di atas tombol aktif: pilih gelap atau putih mana yang kontrasnya lebih tinggi terhadap warna aksen
+    val onAccent = if (pal.accent.luminance() > .19f) Color(0xFF0B1220) else Color.White
+    val fg by animateColorAsState(if (sel) onAccent else pal.text.copy(alpha = .7f), label = "navfg")
     val sc by animateFloatAsState(if (sel) 1.12f else 1f, spring(dampingRatio = .4f, stiffness = 350f), label = "navsc")
     val shape = RoundedCornerShape(24.dp)
-    Row(Modifier.clip(shape).background(bg)
-        .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp).animateContentSize(),
+    val lit = lerp(pal.accent, Color.White, .30f)
+    val shade = lerp(pal.accent, Color.Black, .22f)
+    Row(Modifier.graphicsLayer(scaleX = press, scaleY = press)
+        .shadow(elev, shape, clip = false, ambientColor = pal.accent, spotColor = pal.accent)
+        .clip(shape)
+        .drawBehind {
+            if (a > 0f) {
+                drawRect(Brush.verticalGradient(listOf(lit, pal.accent, shade)), alpha = a)
+                // kilau di atas tombol dan garis terang tipis di tepi atas
+                drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .28f), Color.Transparent), endY = size.height * .5f),
+                    alpha = a)
+                drawLine(Color.White.copy(alpha = .55f * a), Offset(size.height * .35f, 1.2f),
+                    Offset(size.width - size.height * .35f, 1.2f), 1.6f)
+            }
+        }
+        .clickable(interactionSource = src, indication = null, onClick = onClick)
+        .padding(horizontal = 18.dp, vertical = 10.dp).animateContentSize(),
         verticalAlignment = Alignment.CenterVertically) {
         Icon(if (sel) on else off, label, tint = fg,
             modifier = Modifier.size(22.dp).graphicsLayer { scaleX = sc; scaleY = sc })
